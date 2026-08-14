@@ -1,0 +1,174 @@
+@import "tailwindcss";
+@import "../styles/brand.css";
+
+/*
+ * Tokens become utilities. `bg-surface`, `text-ink-muted`, `border-line` are the
+ * only way a component names a colour — nothing in src/ui writes a literal, and
+ * `pnpm tokens` fails the build if it does.
+ */
+@theme inline {
+	--color-canvas: var(--canvas);
+	--color-sunken: var(--sunken);
+	--color-surface: var(--surface);
+	--color-raised: var(--raised);
+
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+
+	--color-ink: var(--ink);
+	--color-ink-muted: var(--ink-muted);
+	--color-ink-subtle: var(--ink-subtle);
+
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-ink: var(--accent-ink);
+	--color-accent-quiet: var(--accent-quiet);
+	--color-accent-line: var(--accent-line);
+
+	--color-positive: var(--positive);
+	--color-positive-quiet: var(--positive-quiet);
+	--color-caution: var(--caution);
+	--color-caution-quiet: var(--caution-quiet);
+	--color-critical: var(--critical);
+	--color-critical-quiet: var(--critical-quiet);
+
+	--color-ring: var(--ring);
+
+	--radius-control: var(--radius-control);
+	--radius-card: var(--radius-card);
+	--radius-pill: var(--radius-pill);
+
+	--shadow-raised: var(--shadow-raised);
+	--shadow-float: var(--shadow-float);
+	--shadow-accent: var(--shadow-accent);
+
+	--ease-out: var(--ease-out);
+
+	--font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@layer base {
+	* {
+		border-color: var(--line);
+	}
+
+	html {
+		-webkit-text-size-adjust: 100%;
+	}
+
+	body {
+		background-color: var(--canvas);
+		color: var(--ink);
+		font-family: var(--font-sans);
+
+		/* 14px base. The reference language is dense: more of the form fits above
+		   the fold, which matters more than roomy type on a 5-inch screen. */
+		font-size: 0.875rem;
+		line-height: 1.5;
+		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+	}
+
+	/* Urdu needs a taller line and a face that has the glyphs. The attribute is
+	   set on <html> from the account's locale, so this is one rule rather than a
+	   conditional in every component. */
+	:lang(ur) {
+		font-family: "Noto Nastaliq Urdu", var(--font-sans);
+		line-height: 2;
+	}
+
+	/* Focus is never removed, only restyled. Keyboard use is the whole point of
+	   the interaction model here. */
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+
+	::selection {
+		background: var(--accent-quiet);
+		color: var(--ink);
+	}
+
+	/* The scrollbar is part of the surface, not a system artefact pasted on top. */
+	@supports selector(::-webkit-scrollbar) {
+		::-webkit-scrollbar {
+			width: 10px;
+			height: 10px;
+		}
+		::-webkit-scrollbar-thumb {
+			background: var(--line-strong);
+			border: 3px solid transparent;
+			border-radius: 999px;
+			background-clip: content-box;
+		}
+		::-webkit-scrollbar-track {
+			background: transparent;
+		}
+	}
+}
+
+@layer utilities {
+	/* A one-pixel top highlight. Most of what makes a dark surface read as raised
+	   rather than as a lighter rectangle. */
+	.edge-light {
+		box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 0.05);
+	}
+
+	.text-balance {
+		text-wrap: balance;
+	}
+}
+
+/*
+ * Motion is a signal, not decoration: it says "that worked" and "this moved
+ * there". Someone who has asked the OS to stop it gets the state change with no
+ * travel — never a frozen intermediate frame.
+ */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes shake {
+	10%,
+	90% {
+		transform: translateX(-1px);
+	}
+	20%,
+	80% {
+		transform: translateX(2px);
+	}
+	30%,
+	50%,
+	70% {
+		transform: translateX(-3px);
+	}
+	40%,
+	60% {
+		transform: translateX(3px);
+	}
+}
+
+@keyframes sweep {
+	to {
+		transform: translateX(100%);
+	}
+}

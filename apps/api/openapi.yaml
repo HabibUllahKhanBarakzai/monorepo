@@ -1,0 +1,984 @@
+openapi: 3.1.0
+
+info:
+  title: Preloved API
+  version: 0.1.0
+  description: |
+    The system of record for Preloved. This first slice covers the account
+    surface described in `docs/SIGNUP.md`: phone OTP authentication, Stage 1
+    profile completion, and the Stage 2b/2c seller capability.
+
+    Selling is a capability, not a user type. Every authenticated account can
+    buy; `SelfUser.seller` being non-null is what enables listing.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: auth
+    description: Phone OTP authentication (Stage 1)
+  - name: account
+    description: The signed-in account
+  - name: seller
+    description: The seller capability (Stage 2b and 2c)
+  - name: listings
+    description: Seller listing inventory and lifecycle
+  - name: media
+    description: Provider-neutral listing media
+
+paths:
+  /v1/auth/otp/request:
+    post:
+      tags: [auth]
+      operationId: requestOtp
+      summary: Send a one-time code to a phone number
+      description: |
+        Accepts any of `03001234567`, `+923001234567`, `00923001234567`, with or
+        without spaces and dashes, and normalises to E.164 before anything else.
+
+        The response deliberately does **not** say whether the number already has
+        an account. `docs/SIGNUP.md` §1.1 requires that an existing number routes
+        to login rather than erroring; a single passwordless flow satisfies that
+        without turning this endpoint into an account-enumeration oracle. The
+        signup-or-login distinction is returned by `verifyOtp`, to the person who
+        proved control of the number.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpRequest"
+      responses:
+        "202":
+          description: A code has been dispatched, or an unexpired one is still valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OtpChallenge"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/auth/otp/verify:
+    post:
+      tags: [auth]
+      operationId: verifyOtp
+      summary: Exchange a one-time code for a session
+      description: |
+        On first success for a number, one transaction creates both the `users`
+        row and its wallet ledger account.
+
+        Sets an HttpOnly session cookie. The body carries `next_step` so the
+        client knows whether to route to handle selection or to the app.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpVerification"
+      responses:
+        "200":
+          description: The code was correct and a session has been issued.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: "`preloved_session=<token>; HttpOnly; SameSite=Lax; Path=/`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Authentication"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          description: |
+            The number belongs to a closed account. It stays locked to that
+            account: Pakistani SIMs are recycled, and inheriting a stranger's
+            purchase history is worse than an occasional support ticket.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/auth/session:
+    delete:
+      tags: [auth]
+      operationId: signOut
+      summary: Revoke the current session
+      responses:
+        "204":
+          description: The session is revoked and the cookie cleared.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+  /v1/me:
+    get:
+      tags: [account]
+      operationId: fetchSelf
+      summary: The signed-in account
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SelfUser"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+    patch:
+      tags: [account]
+      operationId: completeProfile
+      summary: Set the handle and locale (Stage 1.3)
+      description: |
+        Completes Stage 1. Until this succeeds, `SelfUser.handle` is null and the
+        account cannot be surfaced to a counterparty.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileCompletion"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SelfUser"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/handles/{handle}/availability:
+    get:
+      tags: [account]
+      operationId: checkHandleAvailability
+      summary: Whether a handle can be claimed
+      description: |
+        Suggestions are returned whenever the handle is unavailable, so the
+        client never has to invent them.
+      security: []
+      parameters:
+        - name: handle
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Availability"
+
+  /v1/storefronts/{slug}/availability:
+    get:
+      tags: [seller]
+      operationId: checkStorefrontSlugAvailability
+      summary: Whether a storefront slug can be claimed
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Availability"
+
+  /v1/me/seller:
+    post:
+      tags: [seller]
+      operationId: startSelling
+      summary: Enable the seller capability (Stage 2b / 2c)
+      description: |
+        Creates the `sellers` row. `kind: solo` is Stage 2b; `kind: boutique` is
+        Stage 2b plus the storefront fields.
+
+        Payout details and CNIC are deliberately not accepted here — they are
+        collected after the first sale, before the first payout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SellerRegistration"
+      responses:
+        "201":
+          description: |
+            The seller capability is enabled. The whole account is returned, not
+            just the new `Seller`: the caller's next screen renders the handle
+            and the verification axes alongside it, and a second round trip to
+            `/v1/me` to fetch them would be a wasted request on a 3G connection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SelfUser"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          description: This account already sells.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/cities:
+    get:
+      tags: [seller]
+      operationId: listCities
+      summary: Cities a seller can ship from
+      description: |
+        Serviceability varies; the list is not filtered down to serviceable
+        cities, because §5 says signup is national from launch and expectations
+        are set rather than the seller blocked.
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cities]
+                properties:
+                  cities:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/City"
+
+  /v1/listing-categories:
+    get:
+      tags: [listings]
+      operationId: listListingCategories
+      security: []
+      responses:
+        "200":
+          description: Active leaf categories and their typed listing fields.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ListingCategory"
+
+  /v1/media:
+    post:
+      tags: [media]
+      operationId: uploadListingImage
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Stored image metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaAsset"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/me/listings:
+    get:
+      tags: [listings]
+      operationId: listOwnedListings
+      responses:
+        "200":
+          description: Seller's listing workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [listings]
+                properties:
+                  listings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ListingSummary"
+    post:
+      tags: [listings]
+      operationId: createListing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListingDraft"
+      responses:
+        "201":
+          description: Draft created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/me/listings/{listingID}:
+    parameters:
+      - name: listingID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [listings]
+      operationId: fetchOwnedListing
+      responses:
+        "200":
+          description: Owned listing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+    patch:
+      tags: [listings]
+      operationId: updateOwnedListing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ListingDraft"
+                - type: object
+                  required: [expected_version]
+                  properties:
+                    expected_version:
+                      type: integer
+      responses:
+        "200":
+          description: Updated listing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+        "409":
+          description: Optimistic version conflict.
+
+  /v1/me/listings/{listingID}/actions:
+    parameters:
+      - name: listingID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [listings]
+      operationId: actOnListing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [submit, pause, resume, mark_sold, archive]
+      responses:
+        "200":
+          description: Transition applied and audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+
+  /v1/listings/{listingID}:
+    get:
+      tags: [listings]
+      operationId: fetchPublicListing
+      security: []
+      parameters:
+        - name: listingID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: A published, reserved, or sold listing and its current availability.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+        "404":
+          description: Missing or not buyer-visible.
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: preloved_session
+
+  schemas:
+    OtpRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          description: Any Pakistani format; normalised server-side to E.164.
+          examples: ["03001234567"]
+
+    OtpChallenge:
+      type: object
+      required: [challenge_id, masked_phone, expires_at, resend_available_at, attempts_remaining]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        masked_phone:
+          type: string
+          description: The normalised number with the middle digits masked, for display.
+          examples: ["+92 300 ••• ••67"]
+        expires_at:
+          type: string
+          format: date-time
+        resend_available_at:
+          type: string
+          format: date-time
+        attempts_remaining:
+          type: integer
+        dev_code:
+          type: string
+          description: |
+            The code itself. Present only when the server is running with
+            `OTP_ECHO=true`, which `config.Load` refuses unless
+            `PRELOVED_ENV=development`. It exists so the flow can be completed
+            before an SMS provider is contracted. Never present in production.
+
+    OtpVerification:
+      type: object
+      required: [challenge_id, code]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    Authentication:
+      type: object
+      required: [next_step, user]
+      properties:
+        next_step:
+          type: string
+          enum: [choose_handle, ready]
+          description: |
+            `choose_handle` when Stage 1.3 is outstanding — a new account, or one
+            abandoned before the handle was set. `ready` otherwise.
+        user:
+          $ref: "#/components/schemas/SelfUser"
+
+    ProfileCompletion:
+      type: object
+      required: [handle, locale]
+      properties:
+        handle:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: "^[a-z0-9_.]+$"
+        locale:
+          $ref: "#/components/schemas/Locale"
+
+    Locale:
+      type: string
+      enum: [en, ur]
+
+    Availability:
+      type: object
+      description: |
+        Advisory. The unique index decides the real winner at claim time, so
+        `available: true` means "probably yours", never a reservation.
+      required: [value, available, reason, suggestions]
+      properties:
+        value:
+          type: string
+        available:
+          type: boolean
+        reason:
+          type: [string, "null"]
+          description: |
+            `bad_edges` is a leading or trailing separator; `repeated_separators`
+            is two in a row. Both are refused because they make two visually
+            distinct handles read as one name.
+          enum:
+            - too_short
+            - too_long
+            - invalid_characters
+            - reserved
+            - taken
+            - bad_edges
+            - repeated_separators
+            - null
+        suggestions:
+          type: array
+          description: Empty when the shape is the problem — the value is not fixable by a nudge.
+          items:
+            type: string
+
+    City:
+      type: object
+      required: [code, name_en, name_ur, province, courier_coverage]
+      properties:
+        code:
+          type: string
+          examples: ["lahore"]
+        name_en:
+          type: string
+        name_ur:
+          type: string
+        province:
+          type: string
+          enum: [punjab, sindh, kpk, balochistan, gb, ajk, ict]
+        courier_coverage:
+          type: string
+          enum: [next_day, standard, extended]
+          description: Sets delivery expectations at signup; never blocks it.
+
+    InventoryMode:
+      type: string
+      enum: [one_of_one, tracked]
+
+    ListingStatus:
+      type: string
+      enum: [draft, pending_moderation, published, paused, reserved, sold, rejected, archived]
+
+    ListingAttributeDefinition:
+      type: object
+      required: [key, label_en, label_ur, value_kind, scope, required]
+      properties:
+        key: { type: string }
+        label_en: { type: string }
+        label_ur: { type: string }
+        value_kind:
+          type: string
+          enum: [text, integer, decimal, boolean, text_list]
+        unit: { type: [string, "null"] }
+        scope:
+          type: string
+          enum: [product, variant]
+        required: { type: boolean }
+
+    ListingCategory:
+      type: object
+      required: [id, slug, name_en, name_ur, fields]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name_en: { type: string }
+        name_ur: { type: string }
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingAttributeDefinition"
+
+    MediaAsset:
+      type: object
+      required: [id, url, content_type, byte_size]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        content_type: { type: string }
+        byte_size: { type: integer, format: int64 }
+
+    ListingDraft:
+      type: object
+      required: [category_id, kind, inventory_mode, quantity, title, description, flaws, condition, price_paisa, city, media_ids, attributes]
+      properties:
+        category_id: { type: string, format: uuid }
+        kind: { type: string, enum: [single, bundle] }
+        inventory_mode:
+          $ref: "#/components/schemas/InventoryMode"
+        quantity: { type: integer, minimum: 1, maximum: 10000 }
+        title: { type: string, minLength: 5, maxLength: 120 }
+        description: { type: string, minLength: 20, maxLength: 3000 }
+        flaws: { type: string, maxLength: 1000 }
+        condition: { type: string, enum: [new_with_tags, like_new, good, fair] }
+        price_paisa: { type: integer, format: int64 }
+        city: { type: string }
+        media_ids:
+          type: array
+          maxItems: 8
+          items: { type: string, format: uuid }
+        attributes:
+          type: object
+          additionalProperties: true
+        variants:
+          type: array
+          maxItems: 50
+          description: |
+            Explicit purchasable options. Omit for the simple one-item flow;
+            the API creates one default variant from the top-level price,
+            inventory, and attributes.
+          items:
+            $ref: "#/components/schemas/ListingVariantDraft"
+
+    ListingVariantDraft:
+      type: object
+      required: [name, inventory_mode, quantity, price_paisa, attributes]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Present when updating an existing option; omitted when creating one.
+        name: { type: string, maxLength: 80 }
+        inventory_mode:
+          $ref: "#/components/schemas/InventoryMode"
+        quantity: { type: integer, minimum: 1, maximum: 10000 }
+        price_paisa: { type: integer, format: int64 }
+        attributes:
+          type: object
+          additionalProperties: true
+
+    ListingVariant:
+      type: object
+      required: [id, name, is_default, inventory_mode, quantity, quantity_total, quantity_available, quantity_reserved, price_paisa, attributes]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        is_default: { type: boolean }
+        inventory_mode:
+          $ref: "#/components/schemas/InventoryMode"
+        quantity: { type: integer }
+        quantity_total: { type: integer }
+        quantity_available: { type: integer }
+        quantity_reserved: { type: integer }
+        price_paisa: { type: integer, format: int64 }
+        attributes:
+          type: object
+          additionalProperties: true
+
+    ListingMedium:
+      type: object
+      required: [id, url, alt_text, position]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        alt_text: { type: string }
+        position: { type: integer }
+
+    Listing:
+      allOf:
+        - $ref: "#/components/schemas/ListingDraft"
+        - type: object
+          required: [id, category_slug, category_name_en, quantity_total, quantity_available, quantity_reserved, status, version, media, variants, created_at, updated_at]
+          properties:
+            id: { type: string, format: uuid }
+            category_slug: { type: string }
+            category_name_en: { type: string }
+            quantity_total: { type: integer }
+            quantity_available: { type: integer }
+            quantity_reserved: { type: integer }
+            status:
+              $ref: "#/components/schemas/ListingStatus"
+            moderation_note: { type: [string, "null"] }
+            version: { type: integer }
+            media:
+              type: array
+              items:
+                $ref: "#/components/schemas/ListingMedium"
+            variants:
+              type: array
+              items:
+                $ref: "#/components/schemas/ListingVariant"
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+
+    ListingSummary:
+      type: object
+      required: [id, category_name_en, inventory_mode, quantity_available, quantity_total, status, title, price_paisa, version, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        category_name_en: { type: string }
+        inventory_mode:
+          $ref: "#/components/schemas/InventoryMode"
+        quantity_available: { type: integer }
+        quantity_total: { type: integer }
+        status:
+          $ref: "#/components/schemas/ListingStatus"
+        title: { type: string }
+        price_paisa: { type: integer, format: int64 }
+        version: { type: integer }
+        cover_url: { type: [string, "null"], format: uri }
+        updated_at: { type: string, format: date-time }
+
+    SellerKind:
+      type: string
+      enum: [solo, boutique]
+
+    TrustTier:
+      type: string
+      enum: [new, established, trusted]
+
+    SellerTerms:
+      type: object
+      description: |
+        Three separate acceptances, not one checkbox — §9 and §4.4 each carry a
+        different consequence, and a single box cannot evidence which was read.
+      required: [replica_policy, condition_disclosure, on_platform_dealing]
+      properties:
+        replica_policy:
+          type: boolean
+        condition_disclosure:
+          type: boolean
+        on_platform_dealing:
+          type: boolean
+
+    Storefront:
+      type: object
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        slug:
+          type: string
+          pattern: "^[a-z0-9-]{3,40}$"
+        bio:
+          type: [string, "null"]
+          maxLength: 280
+        logo_url:
+          type: [string, "null"]
+          format: uri
+        banner_url:
+          type: [string, "null"]
+          format: uri
+
+    FbrStatus:
+      type: string
+      enum: [filer, non_filer, unsure]
+      description: |
+        Captured, not yet acted on. Withholding treatment differs by filer
+        status and the Finance Act 2026 makes marketplace operators responsible
+        for sales tax on facilitated supplies — the rate consequences need a tax
+        advisor before they are wired into `tax`.
+
+    SellerRegistration:
+      type: object
+      required: [kind, city, terms]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SellerKind"
+        city:
+          type: string
+          description: A `City.code`.
+        terms:
+          $ref: "#/components/schemas/SellerTerms"
+        storefront:
+          $ref: "#/components/schemas/Storefront"
+          description: Required when `kind` is `boutique`, rejected when `solo`.
+        fbr_status:
+          $ref: "#/components/schemas/FbrStatus"
+
+    Seller:
+      type: object
+      required: [kind, city, trust_tier, cod_enabled, cod_ceiling_paisa, created_at]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SellerKind"
+        city:
+          type: string
+        trust_tier:
+          $ref: "#/components/schemas/TrustTier"
+        cod_enabled:
+          type: boolean
+        cod_ceiling_paisa:
+          type: integer
+          format: int64
+          description: Paisa. Never a float, anywhere.
+        storefront:
+          oneOf:
+            - $ref: "#/components/schemas/Storefront"
+            - type: "null"
+        fbr_status:
+          oneOf:
+            - $ref: "#/components/schemas/FbrStatus"
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+
+    CnicVerification:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [not_submitted, submitted, under_review, verified, rejected]
+        rejection_reason:
+          type: [string, "null"]
+          enum:
+            - illegible
+            - expired_card
+            - name_mismatch
+            - selfie_mismatch
+            - card_not_held
+            - suspected_forgery
+            - duplicate_cnic
+            - null
+        cnic_last4:
+          type: [string, "null"]
+
+    Verification:
+      type: object
+      description: |
+        Four independent axes, never collapsed into one `is_verified` flag. A
+        seller can be phone-verified, listing actively, holding a completed
+        sale, and still unable to withdraw — that is intended.
+      required: [phone_verified, cnic, payout_destination_set, cod_eligible]
+      properties:
+        phone_verified:
+          type: boolean
+        cnic:
+          $ref: "#/components/schemas/CnicVerification"
+        payout_destination_set:
+          type: boolean
+        cod_eligible:
+          type: boolean
+
+    PublicUser:
+      type: object
+      description: |
+        What a counterparty sees. Separate from `SelfUser` by design — modelled
+        as one schema with an optional `legal_name`, that field eventually gets
+        populated on a public endpoint. Two types makes the leak a compile error.
+      required: [handle, joined_at, items_sold]
+      properties:
+        handle:
+          type: string
+        joined_at:
+          type: string
+          format: date-time
+        items_sold:
+          type: integer
+        seller_kind:
+          oneOf:
+            - $ref: "#/components/schemas/SellerKind"
+            - type: "null"
+        storefront_name:
+          type: [string, "null"]
+
+    SelfUser:
+      type: object
+      required: [id, phone, handle, locale, joined_at, verification, seller]
+      properties:
+        id:
+          type: string
+          format: uuid
+        phone:
+          type: string
+          description: E.164.
+        handle:
+          type: [string, "null"]
+          description: Null until Stage 1.3 completes.
+        locale:
+          $ref: "#/components/schemas/Locale"
+        legal_name:
+          type: [string, "null"]
+          description: Never present on `PublicUser`.
+        joined_at:
+          type: string
+          format: date-time
+        verification:
+          $ref: "#/components/schemas/Verification"
+        seller:
+          oneOf:
+            - $ref: "#/components/schemas/Seller"
+            - type: "null"
+          description: Non-null means the seller capability is enabled.
+
+    Problem:
+      type: object
+      description: RFC 7807, extended with `problems` where an input is partly valid.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        retry_after_seconds:
+          type: integer
+        problems:
+          type: array
+          description: |
+            All field problems at once. A seller missing three disclosures sees
+            three, not the first.
+          items:
+            $ref: "#/components/schemas/FieldProblem"
+
+    FieldProblem:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    Invalid:
+      description: The request was understood but cannot be accepted.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthenticated:
+      description: No valid session.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: Too many attempts.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+security:
+  - sessionCookie: []

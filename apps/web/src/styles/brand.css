@@ -1,0 +1,97 @@
+/*
+ * The one place a colour is written down.
+ *
+ * Every value is OKLCH so that lightening a swatch by 0.05 looks like the same
+ * step at every hue — with HSL it does not, and a hover state that reads right
+ * on the accent reads washed out on the danger colour.
+ *
+ * Dark is the default rather than the alternate. The reference language here is
+ * Linear's: near-black canvas, hairline borders doing the work that shadows do
+ * elsewhere, one saturated accent, and type carrying the hierarchy.
+ */
+
+:root {
+	color-scheme: dark;
+
+	/* Surfaces, from furthest back to nearest the reader. The steps are small on
+	   purpose: separation comes from the hairline, not from a lightness jump. */
+	--canvas: oklch(0.155 0.008 285);
+	--sunken: oklch(0.135 0.008 285);
+	--surface: oklch(0.196 0.009 285);
+	--raised: oklch(0.232 0.01 285);
+
+	--line: oklch(0.28 0.011 285);
+	--line-strong: oklch(0.38 0.013 285);
+
+	--ink: oklch(0.97 0.003 285);
+	--ink-muted: oklch(0.73 0.011 285);
+	--ink-subtle: oklch(0.58 0.013 285);
+
+	/* Orchid. Preloved sells eastern wear, so the accent leans warmer than the
+	   indigo the layout language comes from, while staying in the same family. */
+	--accent: oklch(0.605 0.196 318);
+	--accent-hover: oklch(0.66 0.196 318);
+	--accent-ink: oklch(0.99 0 0);
+	--accent-quiet: oklch(0.605 0.196 318 / 0.14);
+	--accent-line: oklch(0.605 0.196 318 / 0.36);
+
+	--positive: oklch(0.72 0.16 158);
+	--positive-quiet: oklch(0.72 0.16 158 / 0.14);
+	--caution: oklch(0.8 0.145 82);
+	--caution-quiet: oklch(0.8 0.145 82 / 0.14);
+	--critical: oklch(0.65 0.2 22);
+	--critical-quiet: oklch(0.65 0.2 22 / 0.14);
+
+	--ring: oklch(0.68 0.19 318);
+
+	/* Small radii. Large ones read as "consumer app"; this is a tool people use
+	   with money in it. */
+	--radius-control: 0.5rem;
+	--radius-card: 0.75rem;
+	--radius-pill: 999px;
+
+	/* Elevation is a hairline plus a whisper of shadow, never a drop shadow. */
+	--shadow-raised: 0 1px 2px oklch(0 0 0 / 0.4), 0 0 0 1px oklch(1 0 0 / 0.03) inset;
+	--shadow-float: 0 12px 32px -8px oklch(0 0 0 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.04) inset;
+	--shadow-accent: 0 0 0 1px var(--accent-line), 0 8px 24px -10px oklch(0.605 0.196 318 / 0.55);
+
+	/* One easing, three durations. Every transition in the app uses these, which
+	   is most of why a set of unrelated components feels like one product. */
+	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+	--tempo-instant: 90ms;
+	--tempo-quick: 150ms;
+	--tempo-settled: 240ms;
+}
+
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) {
+		color-scheme: light;
+
+		--canvas: oklch(0.993 0.002 285);
+		--sunken: oklch(0.972 0.003 285);
+		--surface: oklch(1 0 0);
+		--raised: oklch(1 0 0);
+
+		--line: oklch(0.915 0.005 285);
+		--line-strong: oklch(0.84 0.008 285);
+
+		--ink: oklch(0.22 0.012 285);
+		--ink-muted: oklch(0.47 0.013 285);
+		--ink-subtle: oklch(0.6 0.012 285);
+
+		--accent: oklch(0.53 0.2 318);
+		--accent-hover: oklch(0.47 0.2 318);
+		--accent-quiet: oklch(0.53 0.2 318 / 0.09);
+		--accent-line: oklch(0.53 0.2 318 / 0.3);
+
+		--positive: oklch(0.52 0.14 158);
+		--positive-quiet: oklch(0.52 0.14 158 / 0.1);
+		--caution: oklch(0.58 0.13 70);
+		--caution-quiet: oklch(0.58 0.13 70 / 0.1);
+		--critical: oklch(0.53 0.19 22);
+		--critical-quiet: oklch(0.53 0.19 22 / 0.09);
+
+		--shadow-raised: 0 1px 2px oklch(0.2 0.01 285 / 0.06), 0 1px 3px oklch(0.2 0.01 285 / 0.06);
+		--shadow-float: 0 16px 40px -12px oklch(0.2 0.01 285 / 0.18);
+	}
+}

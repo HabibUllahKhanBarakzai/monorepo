@@ -1,0 +1,29 @@
+version: "2"
+
+sql:
+  - engine: postgresql
+    # The migrations are the schema. There is no second description of the
+    # tables to drift from them.
+    schema: migrations
+    queries: queries
+    gen:
+      go:
+        package: store
+        out: internal/store
+        sql_package: pgx/v5
+        emit_prepared_queries: false
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        # Nullable columns become pointers rather than pgtype wrappers, so a
+        # nullable handle reads as `*string` at every call site.
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
