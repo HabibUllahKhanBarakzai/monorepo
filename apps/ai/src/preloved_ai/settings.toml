@@ -1,0 +1,4 @@
+environment = "development"
+docs_enabled = true
+service_name = "preloved-ai"
+checkpoint_database_url = "postgresql://preloved:preloved@localhost:5433/preloved_langgraph?sslmode=disable"

@@ -4,7 +4,7 @@ COMPOSE := docker compose -f infra/local/docker-compose.yml
 .PHONY: help up down logs psql dev test lint fmt tools \
         api-run api-test api-lint api-tidy api-generate \
         web-dev web-build web-lint web-verify \
-        ai-dev ai-test ai-lint \
+        ai-dev ai-test ai-lint ai-format ai-verify ai-checkpoint-setup \
         e2e e2e-install \
         migrate-up migrate-down migrate-status migrate-new \
         contracts
@@ -70,13 +70,22 @@ web-verify: ## Format check, design tokens, types, lint and unit tests
 # ---- apps/ai (FastAPI + LangGraph) -------------------------------------------
 
 ai-dev: ## Run the AI service with reload
-	cd apps/ai && uv run uvicorn src.main:app --reload --port 8001
+	cd apps/ai && uv run uvicorn preloved_ai.app:app --reload --port 8001
+
+ai-checkpoint-setup: ## Install or upgrade the LangGraph checkpoint schema
+	cd apps/ai && uv run python -m preloved_ai.intake.checkpointing
 
 ai-test: ## Test the AI service
 	cd apps/ai && uv run pytest
 
 ai-lint: ## Lint and type-check the AI service
 	cd apps/ai && uv run ruff check . && uv run mypy src
+
+ai-format: ## Format the AI service
+	cd apps/ai && uv run ruff format .
+
+ai-verify: ## Check formatting, lint, types and tests for the AI service
+	cd apps/ai && uv run ruff format --check . && uv run ruff check . && uv run mypy src && uv run pytest
 
 # ---- apps/e2e (Playwright) ---------------------------------------------------
 # Drives the real web app against a real api and a real Postgres. Nothing is
