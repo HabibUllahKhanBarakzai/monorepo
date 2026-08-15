@@ -11,7 +11,7 @@ def test_liveness_identifies_the_running_service(test_settings: Settings) -> Non
     application = create_app(test_settings)
 
     # when
-    response = TestClient(application).get("/health/live")
+    response = TestClient(application).get("/ai/live")
 
     # then
     assert response.status_code == 200
@@ -30,7 +30,7 @@ def test_readiness_accepts_queued_work_before_integrations_are_configured(
     application = create_app(test_settings)
 
     # when
-    response = TestClient(application).get("/health/ready")
+    response = TestClient(application).get("/ai/ready")
 
     # then
     assert response.status_code == 200

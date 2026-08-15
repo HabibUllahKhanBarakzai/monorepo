@@ -21,6 +21,9 @@ def test_environment_variables_override_file_configuration(
                 "docs_enabled = true",
                 'service_name = "preloved-ai"',
                 'checkpoint_database_url = "postgresql://file:secret@postgres/checkpoints"',
+                'qwen_base_url = "https://qwen.example/v1/"',
+                'qwen_model = "qwen-test"',
+                "qwen_timeout_seconds = 10",
             )
         ),
         encoding="utf-8",
@@ -31,6 +34,7 @@ def test_environment_variables_override_file_configuration(
         "PRELOVED_AI_CHECKPOINT_DATABASE_URL",
         "postgresql://example:secret@postgres/checkpoints",
     )
+    monkeypatch.setenv("PRELOVED_AI_QWEN_API_KEY", "secret-qwen-key")
 
     # when
     settings = load_settings(settings_file=settings_file)
@@ -42,6 +46,8 @@ def test_environment_variables_override_file_configuration(
         settings.checkpoint_database_url.get_secret_value()
         == "postgresql://example:secret@postgres/checkpoints"
     )
+    assert settings.qwen_api_key is not None
+    assert settings.qwen_api_key.get_secret_value() == "secret-qwen-key"
 
 
 def test_invalid_environment_fails_during_configuration_loading(

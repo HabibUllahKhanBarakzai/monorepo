@@ -2,3 +2,6 @@ environment = "development"
 docs_enabled = true
 service_name = "preloved-ai"
 checkpoint_database_url = "postgresql://preloved:preloved@localhost:5433/preloved_langgraph?sslmode=disable"
+qwen_base_url = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/"
+qwen_model = "qwen3.5-flash"
+qwen_timeout_seconds = 30.0

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request, status
 from preloved_ai.operations.contracts import HealthResponse, HealthStatus
 from preloved_ai.settings import Settings
 
-router = APIRouter(prefix="/health", tags=["operations"])
+router = APIRouter(prefix="/ai", tags=["operations"])
 
 
 def _build_health_response(request: Request) -> HealthResponse:
@@ -29,6 +29,6 @@ def check_liveness(request: Request) -> HealthResponse:
 def check_readiness(request: Request) -> HealthResponse:
     """Confirm that the service can accept queued AI work."""
 
-    # Readiness intentionally matches liveness until external dependencies are added.
-    # Future checks belong here so the process can stay live while leaving rotation.
+    # FastAPI runs this route only after lifespan startup has opened the model client
+    # and validated the checkpoint store.
     return _build_health_response(request)

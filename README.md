@@ -71,3 +71,5 @@ only. See each app's README for what goes where.
 - The API contract is defined in `apps/api/openapi.yaml` first; server stubs and
   the TypeScript client are generated from it, not hand-written in parallel.
 - Consequential decisions get an ADR in `docs/adr`.
+We need to implement the counter offer feature as well
+- 

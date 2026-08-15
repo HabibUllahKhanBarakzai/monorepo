@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from dynaconf import Dynaconf
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr
 
 Environment = Literal["development", "test", "staging", "production"]
 
@@ -21,6 +21,10 @@ class Settings(BaseModel):
     docs_enabled: bool
     service_name: str = Field(min_length=1)
     checkpoint_database_url: SecretStr
+    qwen_api_key: SecretStr | None = None
+    qwen_base_url: AnyHttpUrl
+    qwen_model: str = Field(min_length=1)
+    qwen_timeout_seconds: float = Field(gt=0)
 
 
 def load_settings(*, settings_file: Path = _DEFAULT_SETTINGS_FILE) -> Settings:
@@ -38,6 +42,10 @@ def load_settings(*, settings_file: Path = _DEFAULT_SETTINGS_FILE) -> Settings:
             "docs_enabled": source.get("DOCS_ENABLED"),
             "service_name": source.get("SERVICE_NAME"),
             "checkpoint_database_url": source.get("CHECKPOINT_DATABASE_URL"),
+            "qwen_api_key": source.get("QWEN_API_KEY"),
+            "qwen_base_url": source.get("QWEN_BASE_URL"),
+            "qwen_model": source.get("QWEN_MODEL"),
+            "qwen_timeout_seconds": source.get("QWEN_TIMEOUT_SECONDS"),
         }
     )
 

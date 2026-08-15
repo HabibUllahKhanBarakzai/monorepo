@@ -25,13 +25,12 @@ src/
     settings.py      Dynaconf loading and typed configuration validation
     settings.toml    safe defaults committed with the service
     operations/      operational endpoints such as health checks
-    intake/          LangGraph runtime; listing workflow nodes come next
+    intake/          HTTP boundary, Qwen integration, policies and LangGraph runtime
     search/          natural-language query -> structured filters (later)
 ```
 
-Packages are grouped by product capability. Listing workflow state and nodes will
-be added inside `intake/`; graph-specific objects will not leak into the HTTP
-contract.
+Packages are grouped by product capability. Graph-specific objects stay inside
+`intake/` and do not leak into the HTTP contract.
 
 ## Local development
 
@@ -50,15 +49,20 @@ From the repository root, the corresponding commands are `make ai-dev`,
 
 Operational endpoints:
 
-- `GET /health/live` confirms the process can serve requests.
-- `GET /health/ready` confirms startup validated the checkpoint store and the
-  service is ready for queued work. Model-provider checks will be added later.
+- `GET /ai/live` confirms the process can serve requests.
+- `GET /ai/ready` confirms startup validated the checkpoint store, opened
+  the Qwen client, and the service is ready for queued work.
 
 Dynaconf loads committed defaults from `settings.toml`, optionally loads a local
 `.env`, and then applies environment-variable overrides. Configuration uses the
 `PRELOVED_AI_` prefix. For example,
 `PRELOVED_AI_ENVIRONMENT=staging`, `PRELOVED_AI_DOCS_ENABLED=false`, and
 `PRELOVED_AI_CHECKPOINT_DATABASE_URL=postgresql://...`.
+
+Set `PRELOVED_AI_QWEN_API_KEY` to an Alibaba Model Studio API key. The committed
+defaults use the international OpenAI-compatible endpoint and
+`qwen3.5-flash`; override `PRELOVED_AI_QWEN_BASE_URL` when using a dedicated
+workspace endpoint or another region. No OpenAI service is called.
 
 Copy `.env.example` to `.env` for local overrides. Never commit `.env`; production
 secrets should be injected by the deployment environment rather than written to
@@ -68,6 +72,58 @@ The checkpoint setup command owns LangGraph's schema migration step. Application
 startup only opens and validates that store, avoiding schema races when several
 service replicas start together. Product messages and listing fields remain in
 the Go API database; this database contains resumable graph state only.
+
+## Listing-intake API and graph
+
+Run one seller turn through `POST /v1/listing-intake/turns`. The request contains
+the API-owned field schema, current values, seller text, and optional media with
+short-lived URLs that Alibaba Model Studio can fetch:
+
+```json
+{
+  "session_id": "6f1e9d9a-3be0-4d83-93c0-e6f0176fd06d",
+  "turn_seq": 1,
+  "latest_message": {
+    "id": "52a13fbf-ff43-408a-ad50-224c25523143",
+    "text": "Red Maria B suit for 12,500",
+    "media": [
+      {
+        "id": "4f13d83d-12ef-471b-a6d0-fd8822161e23",
+        "url": "https://media.example/signed/listing.jpg"
+      }
+    ]
+  },
+  "field_definitions": [
+    {
+      "key": "condition",
+      "question": "What condition is the item in?",
+      "value_type": "text",
+      "required": true
+    }
+  ],
+  "current_fields": []
+}
+```
+
+`session_id` is also the LangGraph `thread_id`, so all turns for one draft use
+the same checkpoint history. Media URLs must be reachable by the model provider
+and should be short-lived; the AI service and checkpoint database do not own the
+underlying images.
+
+The workflow is built by `intake.graph.build_listing_intake_graph`:
+
+```text
+classify input
+  -> extract candidate patches
+  -> reject unknown, duplicate, or confirmed-field patches
+  -> calculate missing required fields
+  -> select one next question
+  -> build a structured turn result
+```
+
+Field extraction is injected through `ListingFieldExtractor`. The production
+adapter uses Qwen JSON mode with Pydantic validation, while tests inject a fake.
+This keeps deterministic workflow policies independent of the model provider.
 
 ## Cost is a design constraint
 

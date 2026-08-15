@@ -26,7 +26,7 @@ def test_application_owns_the_intake_checkpoint_lifecycle(test_settings: Setting
 
     # when
     with TestClient(application) as client:
-        response = client.get("/health/ready")
+        response = client.get("/ai/ready")
 
         # then
         assert response.status_code == 200
