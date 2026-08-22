@@ -848,7 +848,75 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SellerPayout" }
-        "409": { description: Amount exceeds available earnings. }
+        "409":
+          description: |
+            Amount exceeds available earnings, or no payout destination is set
+            yet. The problem `type` distinguishes them.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /v1/me/payout-readiness:
+    get:
+      tags: [payments]
+      operationId: fetchPayoutReadiness
+      summary: What still stands between this seller and a payout
+      description: |
+        See `docs/SIGNUP.md`, "Verification — four independent axes". Phone
+        verification is established by signing up and is the only identity check
+        a payout depends on; the remaining gate is knowing where to send money.
+      responses:
+        "200":
+          description: Independent readiness axes and every current blocker.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PayoutReadiness" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { description: Start selling first. }
+
+  /v1/me/payout-destination:
+    get:
+      tags: [payments]
+      operationId: fetchPayoutDestination
+      summary: The owner's own payout destination
+      description: |
+        The only route in the API that returns a seller their full account
+        identifier, and it returns only their own. Operations reads the immutable
+        snapshot on a payout instead.
+      responses:
+        "200":
+          description: The seller's destination, including the full identifier.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PayoutDestination" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { description: Start selling first. }
+        "404": { description: No destination has been set yet. }
+    put:
+      tags: [payments]
+      operationId: setPayoutDestination
+      summary: Set or replace the single payout destination
+      description: |
+        Validated and normalised in Go, not only in the browser: a destination is
+        where real money is sent by hand by an operator reading a queue, so a
+        malformed IBAN is a failed transfer rather than a form annoyance.
+
+        Replacing a destination never rewrites a payout that has already been
+        requested — that payout carries its own snapshot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PayoutDestinationDraft" }
+      responses:
+        "200":
+          description: Destination stored. The response is masked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaskedPayoutDestination" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { description: Start selling first. }
+        "422": { $ref: "#/components/responses/Invalid" }
+
   /v1/maintenance/orders:
     get:
       tags: [maintenance]
@@ -917,7 +985,7 @@ paths:
           description: Payout marked paid or failed.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SellerPayout" }
+              schema: { $ref: "#/components/schemas/MaintenanceSellerPayout" }
 
   /v1/maintenance/refunds/{refundID}:
     parameters:
@@ -1702,7 +1770,22 @@ components:
 
     SellerPayout:
       type: object
-      required: [id, seller_user_id, amount_paisa, status, requested_at, processed_at]
+      description: |
+        The seller's own view of a payout. The destination fields are a snapshot
+        taken when the payout was requested, not a live reference: editing the
+        destination afterwards cannot redirect a transfer operations is already
+        holding. Only the masked identifier appears here.
+      required:
+        [
+          id,
+          seller_user_id,
+          amount_paisa,
+          status,
+          requested_at,
+          processed_at,
+          destination_kind,
+          destination_masked_identifier,
+        ]
       properties:
         id: { type: string, format: uuid }
         seller_user_id: { type: string, format: uuid }
@@ -1712,6 +1795,91 @@ components:
         note: { type: string }
         requested_at: { type: string, format: date-time }
         processed_at: { type: [string, "null"], format: date-time }
+        destination_kind: { $ref: "#/components/schemas/PayoutDestinationKind" }
+        destination_bank_name: { type: string }
+        destination_masked_identifier: { type: string }
+
+    MaintenanceSellerPayout:
+      description: |
+        The operations view. This is the only representation anywhere in the API
+        that carries a full account identifier, because making the transfer by
+        hand is impossible without it.
+      allOf:
+        - $ref: "#/components/schemas/SellerPayout"
+        - type: object
+          required: [destination_account_holder, destination_account_identifier]
+          properties:
+            destination_account_holder: { type: string }
+            destination_account_identifier: { type: string }
+
+    PayoutDestinationKind:
+      type: string
+      description: Where a manual transfer is sent. Bank means IBFT to an IBAN.
+      enum: [bank, jazzcash, easypaisa]
+
+    PayoutDestinationDraft:
+      type: object
+      description: |
+        A destination as the seller typed it. Go normalises and validates it: a
+        bank destination needs a checksum-valid Pakistani IBAN and a bank name, a
+        wallet destination needs a Pakistani mobile number and no bank name.
+      required: [kind, account_holder_name, account_identifier]
+      properties:
+        kind: { $ref: "#/components/schemas/PayoutDestinationKind" }
+        account_holder_name: { type: string, minLength: 2, maxLength: 120 }
+        account_identifier: { type: string, maxLength: 34 }
+        bank_name: { type: string, maxLength: 120 }
+
+    MaskedPayoutDestination:
+      type: object
+      description: |
+        The ordinary seller-facing read. A replacement write accepts the full
+        identifier again, so nothing needs to read it back in order to change it.
+      required: [kind, account_holder_name, masked_identifier, updated_at]
+      properties:
+        kind: { $ref: "#/components/schemas/PayoutDestinationKind" }
+        account_holder_name: { type: string }
+        bank_name: { type: string }
+        masked_identifier: { type: string }
+        updated_at: { type: string, format: date-time }
+
+    PayoutDestination:
+      description: The owner's own destination, including the full identifier.
+      allOf:
+        - $ref: "#/components/schemas/MaskedPayoutDestination"
+        - type: object
+          required: [account_identifier]
+          properties:
+            account_identifier: { type: string }
+
+    PayoutReadiness:
+      type: object
+      description: |
+        What still stands between this seller and a payout. Independent axes,
+        never collapsed into one `is_verified` flag: a seller can be
+        phone-verified, selling, and holding a completed sale, and still have
+        nowhere to be paid.
+      required:
+        [phone_verified, payout_destination, cod_eligible, blockers, can_request_payout]
+      properties:
+        phone_verified:
+          type: boolean
+          description: |
+            Always true for an existing account: there is no path to a users row
+            that does not go through a verified OTP. This is the only identity
+            check a payout depends on.
+        payout_destination:
+          oneOf:
+            - $ref: "#/components/schemas/MaskedPayoutDestination"
+            - type: "null"
+        cod_eligible: { type: boolean }
+        blockers:
+          type: array
+          description: |
+            Every reason a payout request would be refused right now, so the
+            seller sees all of them at once rather than one per attempt.
+          items: { type: string, enum: [payout_destination_missing] }
+        can_request_payout: { type: boolean }
 
     BuyerRefund:
       type: object
@@ -1810,7 +1978,7 @@ components:
       properties:
         payouts:
           type: array
-          items: { $ref: "#/components/schemas/SellerPayout" }
+          items: { $ref: "#/components/schemas/MaintenanceSellerPayout" }
         refunds:
           type: array
           items: { $ref: "#/components/schemas/BuyerRefund" }

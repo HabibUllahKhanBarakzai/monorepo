@@ -9,7 +9,9 @@ import { defineConfig, devices } from "@playwright/test";
  * network layer is a mock.
  *
  * Both services are expected to be running (`make up`, `make api-run`,
- * `make web-dev`); see apps/e2e/README.md.
+ * `make web-dev`); see apps/e2e/README.md. The `operations` project additionally
+ * needs `make operations-dev` on :3100, because the internal app is a separate
+ * origin and is deliberately not reachable from the customer app.
  */
 export default defineConfig({
 	testDir: "./specs",
@@ -28,9 +30,19 @@ export default defineConfig({
 	},
 
 	projects: [
-		{ name: "chromium", use: { ...devices["Desktop Chrome"] } },
+		{ name: "chromium", testIgnore: /operations\//, use: { ...devices["Desktop Chrome"] } },
 		// The device that actually matters. Most sellers photograph, list and sign
 		// up on a phone, and the boutique form is the longest thing in the flow.
-		{ name: "android", use: { ...devices["Pixel 7"] } },
+		{ name: "android", testIgnore: /operations\//, use: { ...devices["Pixel 7"] } },
+		// Staff work at a desk on a separate origin, so the internal app gets its
+		// own project rather than a second baseURL threaded through every goto.
+		{
+			name: "operations",
+			testMatch: /operations\/.*\.spec\.ts/,
+			use: {
+				...devices["Desktop Chrome"],
+				baseURL: process.env.PRELOVED_OPERATIONS_URL ?? "http://localhost:3100",
+			},
+		},
 	],
 });

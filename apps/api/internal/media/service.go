@@ -143,7 +143,7 @@ func (s *Service) uploadImage(ctx context.Context, ownerUserID uuid.UUID, purpos
 func (s *Service) OpenVerificationImage(ctx context.Context, mediaID uuid.UUID) (Asset, io.ReadCloser, error) {
 	row, err := s.db.Read().FetchMediaAsset(ctx, mediaID)
 	if pg.IsNotFound(err) || (err == nil && row.MediaPurpose != "verification") {
-		return Asset{}, nil, pg.ErrNotFound
+		return Asset{}, nil, ErrNotFound
 	}
 	if err != nil {
 		return Asset{}, nil, err

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { IDLE_PAYOUT_STATE, submitPayoutRequest } from "./actions";
+import { IDLE_PAYOUT_STATE } from "@/lib/payment/action-state";
+import { submitPayoutRequest } from "./actions";
 
 export function PayoutForm({ availablePaisa }: { readonly availablePaisa: number }) {
 	const [state, action, pending] = useActionState(submitPayoutRequest, IDLE_PAYOUT_STATE);

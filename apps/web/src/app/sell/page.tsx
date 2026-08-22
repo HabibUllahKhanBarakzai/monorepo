@@ -99,8 +99,7 @@ export default async function SellerKindPage() {
 			</Panel>
 
 			<Callout tone="neutral">
-				Nothing about payouts yet. We ask for your CNIC and where to send money after your first sale, not
-				before.
+				Nothing about payouts yet. We ask where to send your money after your first sale, not before.
 			</Callout>
 		</div>
 	);

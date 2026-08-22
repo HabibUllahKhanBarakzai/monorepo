@@ -1,6 +1,6 @@
 # Claude Code handoff — Preloved marketplace
 
-Last updated: 2026-08-22 (Asia/Karachi)
+Last updated: 2026-08-22 (Asia/Karachi), after payout readiness shipped
 
 ## Read this first
 
@@ -15,6 +15,9 @@ constraints are:
 - Seller payouts are manual for now. Preloved records balances, payout requests,
   destinations, operations decisions, and transfer references; it must not call a
   bank, wallet, or payout provider.
+- CNIC verification is out of scope. Phone verification is the only identity axis
+  a payout depends on. Do not reintroduce CNIC submission or review without the
+  user asking for it.
 - Do not spend time on sign-in now. Existing development OTP/session support may
   remain, but a new sign-in experience is out of scope.
 - Do not claim completion based only on frontend tests or Playwright. Exercise the
@@ -26,10 +29,12 @@ constraints are:
 - Payment credentials never enter Preloved. Hosted checkout is represented by the
   development provider simulator; production must remain provider-boundary safe.
 
-The most useful next task is to finish **manual payout readiness**: private CNIC
-submission/review, a bank/JazzCash/Easypaisa destination, and enforcement that a
-payout cannot be requested until both are ready. A partial draft is already in
-the worktree; its exact state is documented below.
+**Payout readiness is now implemented and verified.** Its scope changed during
+implementation: the user decided that CNIC verification is not required, and that
+the phone verification established at signup is identity enough for MVP. A payout
+is therefore gated on one thing — a validated payout destination — plus available
+earnings. Everything about private CNIC document storage and manual CNIC review
+below is retained only as history; none of it was built.
 
 ## Repository and local services
 
@@ -222,286 +227,162 @@ The COD PostgreSQL journey specifically covered:
 These are historical results for the checkpoint. They do **not** prove the
 current partially edited source is green.
 
-## Current unfinished payout-readiness draft
+## Payout readiness — shipped
 
-Work began on manual CNIC verification and payout destinations, then was paused
-at the user's request. Treat all items in this section as unverified.
+Manual payout readiness is implemented, journey-tested against PostgreSQL, and
+exercised through the browser. Migration 16 is applied to `preloved_test` and to
+the development `preloved` database, and the API has been restarted on it.
 
-### Draft migration
+### Scope decision: no CNIC
 
-`apps/api/migrations/00016_payout_readiness.sql` was added. It currently proposes:
+The original plan for this slice included private CNIC document submission,
+manual staff review, audited document reads, and post-decision deletion. **The
+user cancelled that**: phone verification established at signup is identity
+enough for MVP. There is no CNIC endpoint, no CNIC table, no private document
+store wired into the running service, and no CNIC copy left in the seller
+onboarding screens.
 
-- `payout_destinations`
-  - `bank`, `jazzcash`, or `easypaisa`
-  - account-holder name
-  - full account identifier for operations
-  - masked identifier for ordinary display
-  - bank name required only for bank destinations
-- `cnic_submissions`
-  - states: submitted, under review, verified, rejected
-  - structured rejection reason
-  - HMAC-style fingerprint placeholder
-  - last four digits
-- `cnic_submission_documents`
-  - front
-  - back
-  - held-card selfie
-- `cnic_document_access_log`
-- current submission reference on `cnic_verifications`
-- payout destination snapshot columns on `seller_payouts`
-- `verification` as a notification resource kind
-- a legacy payout snapshot backfill so existing payout rows can satisfy the new
-  snapshot constraint
+What that leaves is the axis that actually blocks money moving: Preloved has to
+know where to send it.
 
-The migration has **not** been applied to the development DB. Review it before
-using it. Important questions to validate:
+`docs/SIGNUP.md` still describes CNIC verification as a planned axis. That
+document is the product intent, not the current build. Treat this section as
+authoritative for what exists.
 
-- Are all existing payout rows safely backfilled?
-- Should destination snapshot columns be `NOT NULL` in addition to the check?
-- Are state/timestamp invariants complete?
-- Is resubmission rate limiting represented?
-- Does duplicate-CNIC handling need a unique constraint, an explicit lookup, or
-  both?
-- Does rollback remain possible after real data exists?
+### What a payout now requires
 
-### Draft private verification storage
+1. The seller has available earnings (unchanged: escrow releases at
+   `delivered + 48h`).
+2. The seller has a payout destination.
 
-Partial changes exist in:
+Both are checked inside the same transaction that inserts the payout, after
+`LockSellerPayments`, so two concurrent requests cannot both pass.
 
-- `apps/api/internal/config/config.go`
-- `apps/api/internal/config/config_test.go`
-- `apps/api/internal/media/store.go`
-- `apps/api/internal/media/local.go`
-- `apps/api/internal/media/service.go`
-- `apps/api/queries/listings.sql`
+### Payout destinations
 
-Intended design:
+`payout_destinations` holds one row per seller: `bank`, `jazzcash`, or
+`easypaisa`, an account-holder name, the full account identifier, a masked
+identifier for ordinary display, and a bank name required only for bank rows.
 
-- CNIC images use a distinct private storage root/bucket and credentials.
-- The private store is never mounted under `/media` and has no public URL.
-- Object-store adapters gain `Open` for authenticated staff reads.
-- Verification image size limit is 12 MB.
-- Media rows use `media_purpose='verification'`.
-- Operations reads a document through an authenticated API that logs every view.
-- Images are physically deleted immediately after a verification decision; only
-  the decision, reviewer, timestamp, reason, HMAC fingerprint, and last four
-  digits remain.
+Validation is in Go (`internal/payoutdestination/destination.go`), not only in
+the browser:
 
-New draft environment settings:
+- Bank destinations require a Pakistani IBAN, checked for shape *and* the ISO
+  13616 mod-97 checksum. A transposed digit keeps the shape and breaks the
+  checksum, and a transposed digit is money sent to a stranger.
+- Wallet destinations normalise through `account.NormalisePhone` to E.164.
+- A wallet destination carrying a bank name is refused rather than ignored.
+- Every problem is reported at once, keyed by the same field names the form uses.
 
-- `VERIFICATION_STORAGE`
-- `VERIFICATION_LOCAL_ROOT`
-- `VERIFICATION_BUCKET`
-- `VERIFICATION_PREFIX`
-- `VERIFICATION_REGION`
-- `VERIFICATION_ENDPOINT`
-- `VERIFICATION_PATH_STYLE`
+Masking: `PK36SCBL0000001123456702` renders as `PK36 •••• 6702`;
+`+923001234567` renders as `+92 300 ••• ••67`, reusing `Phone.Masked`.
 
-Production validation is intended to reject use of the same cloud bucket for
-public listing media and CNIC documents.
+### The destination snapshot
 
-### Known source-build failures right now
+`seller_payouts` carries five `destination_*` columns, `NOT NULL` after a legacy
+backfill. `InsertSellerPayout` copies the destination onto the payout row at
+request time. This is the load-bearing rule of the whole slice: a seller who
+edits their destination after requesting a payout must not be able to redirect a
+transfer operations is already holding in its queue. Journey-tested both ways —
+the requested payout keeps the old destination, and the *next* request uses the
+new one.
 
-The following command was run after pausing:
+Legacy payout rows predating destinations are backfilled as
+`legacy-<uuid>` and flagged in the operations UI rather than presented as an
+account number to transfer to.
 
-```sh
-cd apps/api
-GOCACHE=/tmp/preloved-go-cache \
-  go test ./internal/config ./internal/media ./internal/httpapi ./internal/paymenttracking
-```
+### Who sees the full account identifier
 
-Observed failures:
+Exactly two places, and no others:
 
-1. `internal/media/service.go:146:27: undefined: pg.ErrNotFound`
-   - `pg` has an `IsNotFound` helper, not an exported `ErrNotFound` sentinel.
-   - Add a media-domain not-found error or return an appropriate existing domain
-     error; map it deliberately at HTTP rather than inventing a database sentinel.
-2. `q.MarkMediaAssetDeleted undefined`
-   - `MarkMediaAssetDeleted` was added to `apps/api/queries/listings.sql`, but sqlc
-     was not regenerated after that edit.
-   - Run `make api-generate`, then address any additional compile errors.
+- `GET /v1/me/payout-destination` — the owner reading their own.
+- The operations payout queue, which cannot make a manual transfer without it.
 
-Expect further compile errors after those two are fixed because private storage
-has not yet been wired into `cmd/api`, journey `testdata.World`, handlers, or
-contracts.
+Seller-facing payout reads carry `destination_masked_identifier` only. The
+HTTP layer enforces this with two representations: `payoutBody` (masked) and
+`maintenancePayoutBody` (adds holder and full identifier), so the split is a
+compile-time fact rather than a convention.
 
-No seller CNIC endpoints, staff CNIC endpoints, payout-destination endpoints,
-OpenAPI schemas, seller UI, operations UI, or journeys have been implemented yet.
-
-## Required payout-readiness behavior
-
-Use `docs/SIGNUP.md` (especially “Verification — four independent axes” and
-“CNIC verification — manual at MVP”) and `docs/TESTING.md` as authoritative.
-
-### Seller flow
-
-1. Seller sees independent readiness axes:
-   - phone verified
-   - CNIC state
-   - payout destination set
-   - COD eligible
-2. Seller can upload exactly:
-   - CNIC front
-   - CNIC back
-   - selfie holding the CNIC, card legible
-3. Seller enters the CNIC number only for normalization/fingerprinting.
-   - Never persist the full CNIC number.
-   - Normalize the 13 digits.
-   - Persist an HMAC fingerprint using a server-side secret and `cnic_last4`.
-4. States:
-   `not_submitted -> submitted -> under_review -> verified`
-   or `under_review -> rejected(reason) -> resubmit`.
-5. Rejection reasons must be the existing closed set:
-   - `illegible`
-   - `expired_card`
-   - `name_mismatch`
-   - `selfie_mismatch`
-   - `card_not_held`
-   - `suspected_forgery`
-   - `duplicate_cnic`
-6. Resubmission must be rate-limited and must not overwrite the prior audit
-   decision.
-7. Seller can set or replace one payout destination:
-   - bank/IBFT
-   - JazzCash
-   - Easypaisa
-8. Validate and normalize destinations in Go, not only in the browser.
-   - Bank: bank name plus valid Pakistani IBAN/account identifier.
-   - Wallet: normalized Pakistani mobile number.
-   - Always require account-holder name.
-9. Seller-facing reads should expose only the masked destination. A replacement
-   write can accept the full identifier again.
-10. A payout request must fail unless:
-    - seller has available earnings
-    - CNIC is verified
-    - payout destination exists
-11. A payout request snapshots the complete destination into the payout row so a
-    later destination edit cannot redirect an already requested transfer.
-
-### Operations flow
-
-1. Separate CNIC review queue with oldest/SLA-risk items first.
-2. Opening/claiming a submission moves it to `under_review` atomically.
-3. Staff can view each private document only through authenticated operations API.
-4. Every document view writes `cnic_document_access_log`.
-5. Verify or reject with a structured reason.
-6. On decision:
-   - update current account verification axis
-   - preserve immutable submission/audit result
-   - create durable in-app notification
-   - publish the existing SSE notification hint after commit
-   - physically delete all three private objects
-   - mark media/doc rows deleted
-7. A duplicate fingerprint submitted by another account must be flagged as
-   `duplicate_cnic`; journey-test this.
-8. Manual payout queue must show the destination snapshot needed to make the
-   off-platform transfer.
-9. Mark-paid requires a manual bank/wallet/cash reference.
-10. Mark-failed requires an operations note; a failed payout must not silently
-    consume available earnings forever. Verify the current balance formula and
-    expected retry behavior.
-
-### Security invariants
-
-- No CNIC document has a public URL.
-- The public `/media/*` handler cannot resolve private verification objects.
-- Seller cannot read another seller's document.
-- Seller cannot call staff review/read endpoints.
-- Every staff view is audited.
-- Full CNIC number is never stored or logged.
-- Full payout destination is returned only to the owner where strictly needed
-  and to authorized operations; prefer masked seller reads.
-- Decisions and payout requests are transactional.
-- Notification publishing happens after commit.
-
-## Suggested backend API surface
-
-Names may be adjusted to match repository conventions, but keep handlers thin.
+### API surface added
 
 Seller:
 
-- `POST /v1/me/verification-media`
-  - multipart private image upload
-  - returns opaque media ID, kind is assigned on submission rather than trusted
-    from storage path
-- `GET /v1/me/payout-readiness`
-- `POST /v1/me/cnic-submissions`
-- `PUT /v1/me/payout-destination`
-- existing `POST /v1/me/seller/payouts` gains readiness enforcement
+- `GET /v1/me/payout-readiness` — independent axes plus every current blocker
+- `GET /v1/me/payout-destination` — the owner's own, including the full identifier
+- `PUT /v1/me/payout-destination` — set or replace; returns the masked view
+- `POST /v1/me/seller/payouts` — now refuses with
+  `problems/payout-destination-missing` before checking the balance
 
-Operations:
+Operations: `GET /v1/maintenance/payments` and
+`POST /v1/maintenance/payouts/{payoutID}` are unchanged in shape but now return
+`MaintenanceSellerPayout` with the snapshot.
 
-- `GET /v1/maintenance/cnic-submissions?state=...`
-- `GET /v1/maintenance/cnic-submissions/{submissionID}`
-- `GET /v1/maintenance/cnic-submissions/{submissionID}/documents/{kind}`
-- `POST /v1/maintenance/cnic-submissions/{submissionID}/actions`
-  - `start_review`
-  - `verify`
-  - `reject`
+### Where the code lives
 
-The authenticated document route should stream bytes with the recorded content
-type, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`, and
-no URL that bypasses authorization.
+- `apps/api/migrations/00016_payout_readiness.sql` — reviewed, tightened, and
+  verified to roll back and reapply cleanly
+- `apps/api/queries/payouts.sql` — destination upsert, fetch, readiness
+- `apps/api/queries/payments.sql` — `FetchSellerPayoutGate`, snapshot insert
+- `apps/api/internal/payoutdestination/` — types, normalisation, service
+- `apps/api/internal/httpapi/payoutdestination.go` — thin handlers, wire types
+- `apps/api/internal/paymenttracking/` — gating and snapshot in `RequestPayout`
+- `apps/api/journey/payout_test.go` — eight PostgreSQL journeys
+- `apps/web/src/lib/payment/` — `planners.ts`, `registry.ts`, `action-state.ts`
+- `apps/web/src/app/listings/payouts/` — readiness panel and destination form
+- `apps/operations/src/payments/` — `planPayoutTransfer` and the snapshot panel
+- `apps/e2e/specs/payout.spec.ts`, `apps/e2e/specs/operations/payments.spec.ts`
 
-## Suggested implementation order
+### Three stale or broken things this work uncovered
 
-1. Repair the partial media/config draft enough to compile.
-   - Replace the nonexistent `pg.ErrNotFound` with a media-domain error.
-   - Run `make api-generate`.
-   - Ensure every `ObjectStore` implementation/test double implements `Open`.
-2. Review and tighten migration 16 without applying it to `preloved` yet.
-3. Add payout-readiness SQL queries in a focused query file (or
-   `payments.sql` if keeping the capability together).
-4. Add explicit domain types and errors. Avoid raw string/state branching in
-   HTTP handlers.
-5. Wire a separate verification store in:
-   - `apps/api/cmd/api/main.go`
-   - `apps/api/testdata/world.go`
-   - lifecycle cleanup (`Close` both stores)
-6. Implement seller upload/submission/destination/readiness services and HTTP.
-7. Enforce readiness and snapshot destination in `RequestPayout`.
-8. Implement operations review/read/decision flow and cleanup.
-9. Update `apps/api/openapi.yaml`; regenerate both clients:
-   - `make contracts`
-   - `cd apps/operations && pnpm contract`
-10. Add pure web planners for:
-    - CNIC submission form
-    - payout destination normalization
-    - readiness CTA/state
-11. Add seller UI, preferably integrated into `/listings/payouts` or a clearly
-    linked `/listings/verification` page.
-12. Add operations route/navigation/queue/detail UI.
-13. Add behavior-focused planner tests in both frontends.
-14. Add PostgreSQL journeys before applying migration 16 to the app DB.
-15. Run all gates; only then migrate `preloved` and restart the API.
+1. **The payout request form never worked in a browser.** `IDLE_PAYOUT_STATE`
+   was exported from a `"use server"` module, which Next refuses at runtime
+   ("A 'use server' file can only export async functions"). Every submit hit the
+   error boundary. Unit tests could not see it because the constant imports
+   fine; only a browser could. Fixed by moving the state to
+   `src/lib/payment/action-state.ts`, matching the existing `checkout` and
+   `signup` convention.
+2. **`apps/e2e/specs/listing.spec.ts` was stale.** It clicked "Submit for review"
+   once and expected the listing to be submitted, but the UI opens a final-check
+   dialog whose confirm button is the one that submits. The spec now clicks
+   through the dialog.
+3. **`apps/e2e/specs/signup.spec.ts` could never pass on the `android` project.**
+   It asserted the `@handle` chip was visible after signup, but that chip is
+   `hidden md:block` — invisible at the Pixel 7 width, which is the device the
+   testing doc says matters most. The spec now asserts the signed-in navigation,
+   which is true on every viewport, and asserts the handle is rendered rather
+   than on screen.
 
-## Required payout-readiness journeys
+### Loose end left deliberately
 
-At minimum, add journeys that prove:
+The previous commit already contained groundwork for private CNIC storage that is
+now unused: `media.UploadVerificationImage`, `OpenVerificationImage`,
+`DeleteVerificationImage`, the `Open` method on `ObjectStore`, and the
+`VERIFICATION_*` settings in `internal/config`. None of it is wired into
+`cmd/api` and nothing calls it.
 
-1. Seller with available earnings but no CNIC/destination cannot request payout.
-2. Destination alone is insufficient.
-3. Submitted CNIC cannot unlock payout before staff verification.
-4. Non-admin cannot access queue or document bytes.
-5. Admin document read is audited.
-6. Admin rejection stores the structured reason, notifies seller, deletes private
-   objects, and allows rate-limited later resubmission.
-7. Admin verification stores last four/fingerprint, not the full CNIC, notifies
-   seller, and deletes private objects.
-8. Same normalized CNIC on a second account is flagged `duplicate_cnic`.
-9. Verified seller with a destination can request an amount no greater than
-   available earnings.
-10. Requested payout contains an immutable destination snapshot.
-11. Editing destination after request does not alter the operations payout record.
-12. Mark-paid requires manual reference and updates seller notification/history.
-13. Mark-failed requires note and makes the amount available for a new request if
-    that is the intended balance policy.
-14. Repeated/stale review decisions and payment decisions fail idempotently.
+It was left in place rather than deleted, because it is committed code that
+predates this change and the user cancelled the feature rather than the
+groundwork. If CNIC verification stays cancelled, deleting it is a small,
+self-contained cleanup. `media.ErrNotFound` and the `MarkMediaAssetDeleted` query
+were added to make that code compile and are mapped at the HTTP boundary, so the
+package is at least honest today.
 
-Do not arrange API-visible state directly with SQL where the API can arrange it;
-drive the real backend flow. Direct SQL is appropriate only for assertions that
-the API deliberately does not expose, such as confirming the full CNIC was not
-stored or an access log row exists.
+### Journeys covering this slice
+
+`apps/api/journey/payout_test.go`, all against real HTTP and real PostgreSQL:
+
+1. Available earnings with no destination cannot request a payout; readiness
+   reports the blocker and the seller read is masked.
+2. Editing a destination cannot redirect an already-requested payout; the next
+   request follows the new one.
+3. A failed payout releases the amount and requires an operations note;
+   mark-paid requires a reference; a repeated decision is refused.
+4. Destination validation happens at the API boundary, with every problem at
+   once, and the owner has exactly one route to their own full identifier.
+5. A buyer cannot reach readiness or set a destination; anonymous is 401.
+6. One seller cannot read another's destination.
+7. Setting a destination updates the account verification axis.
+8. A paid payout records its manual reference and notifies the seller.
 
 ## Verification commands
 
@@ -518,7 +399,7 @@ Focused backend iteration:
 
 ```sh
 cd /Users/habib/preloved/monorepo/apps/api
-GOCACHE=/tmp/preloved-go-cache go test ./internal/media ./internal/paymenttracking ./internal/httpapi
+GOCACHE=/tmp/preloved-go-cache go test ./internal/payoutdestination ./internal/paymenttracking ./internal/httpapi
 ```
 
 Real journeys need permission to connect to local PostgreSQL under a restricted
@@ -526,7 +407,7 @@ agent sandbox:
 
 ```sh
 cd /Users/habib/preloved/monorepo/apps/api
-GOCACHE=/tmp/preloved-go-cache go test -count=1 -v ./journey -run 'Payout|CNIC|Verification'
+GOCACHE=/tmp/preloved-go-cache go test -count=1 -v ./journey -run 'Payout|Destination'
 GOCACHE=/tmp/preloved-go-cache go test -count=1 ./...
 GOCACHE=/tmp/preloved-go-cache go vet ./...
 ```
@@ -548,7 +429,26 @@ correct generated file differs from `HEAD`. Do not use that output alone as a
 staleness signal; regenerate and inspect whether a second generation changes the
 file.
 
-Before applying the migration to the app DB:
+Browser gates. Nothing is stubbed, so the whole stack has to be up first —
+Postgres and Redis (`make up`), the API on :8080 with `OTP_ECHO=true`, the web
+app on :3000 with `PRELOVED_SHOW_DEV_OTP=true`, and, for the `operations`
+project, the internal app on :3100:
+
+```sh
+cd /Users/habib/preloved/monorepo/apps/e2e
+pnpm exec playwright test --project=chromium      # buyer/seller journeys
+pnpm exec playwright test --project=operations    # internal app, :3100
+pnpm exec playwright test --retries=1             # everything, incl. Pixel 7
+```
+
+Note on flakiness: `specs/listing.spec.ts` drives the local Ollama model through
+listing intake and waits up to 40s for a turn. Under load — for example while the
+Go suite is running — `qwen3-vl:4b-instruct` can exceed that and the spec fails
+on a timeout rather than on behaviour. It passes in isolation. Prefer one retry
+over raising the budget; a 40s intake turn is already worse than the product
+should ship.
+
+Migration state, before and after applying to the app DB:
 
 ```sh
 cd /Users/habib/preloved/monorepo/apps/api
@@ -556,10 +456,10 @@ goose -dir migrations postgres \
   'postgres://preloved:preloved@localhost:5433/preloved_test?sslmode=disable' status
 ```
 
-After every gate is green, restart the API through `make api-run`, verify
-`http://localhost:8080/healthz`, and manually inspect the seller and operations
-pages. Do not restart over the currently healthy API with a build that has not
-passed the gates.
+Migration 16 has already been applied to both `preloved_test` and `preloved`, and
+has been verified to roll back and reapply cleanly. After every gate is green,
+restart the API through `make api-run` and verify `http://localhost:8080/healthz`.
+Do not restart over a healthy API with a build that has not passed the gates.
 
 ## Remaining MVP audit after payout readiness
 
@@ -639,25 +539,20 @@ Sign-in remains explicitly deferred by the user.
 - Preserve accepted offer authority and checkout idempotency.
 - Add tests around behavior, not implementation details.
 
-## Definition of done for Claude's next handoff
+## State at this handoff
 
-Do not report payout readiness complete until:
+Everything below was green at the time of writing, in this order:
 
-- the current source compiles
-- migration 16 is reviewed and journey-tested
-- seller can submit CNIC and destination
-- staff can securely review and decide CNIC
-- documents are private, access-audited, and deleted after decision
-- duplicate CNIC is flagged
-- payout request is blocked until verified plus destination set
-- destination is snapshotted into the payout request
-- operations can see the snapshot and record manual outcome
-- account/readiness projections update correctly
-- OpenAPI and both generated TypeScript clients are current
-- focused and full Go suites pass against PostgreSQL
-- web and operations verification/builds pass
-- the development DB is migrated only after the above
-- the restarted API health endpoint succeeds
+- `go build ./...`, `go vet ./...`, `gofmt -l .` clean
+- `GOCACHE=/tmp/preloved-go-cache go test -count=1 ./...` — every package plus
+  the PostgreSQL journeys
+- `cd apps/web && pnpm verify` — 13 files, 108 tests — and `pnpm build`
+- `cd apps/operations && pnpm verify` — 5 files, 16 tests — plus its build
+- `apps/e2e`: the payout specs (8) and the operations specs (3) pass; the
+  pre-existing signup, seller and listing specs still pass
+- migration 16 applied to `preloved`; the API restarted on it and `/healthz`
+  returns `{"status":"ok"}`
 
-If any item is unverified, describe it as incomplete rather than silently
-narrowing the task.
+Do not report a future slice complete on unit tests alone. The payout form bug
+described above compiled, type-checked, passed every unit test, and was broken
+for every real user — only a browser found it.

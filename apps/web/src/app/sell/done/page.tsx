@@ -66,7 +66,7 @@ export default async function SellingReadyPage() {
 					<Pending label="Cash on delivery" detail="Unlocks after your first prepaid order is delivered." />
 					<Pending
 						label="Withdraw your earnings"
-						detail="We ask for your CNIC and payout details after your first sale."
+						detail="Add your payout details after your first sale and operations sends the transfer."
 					/>
 				</dl>
 

@@ -668,6 +668,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/payout-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What still stands between this seller and a payout
+         * @description See `docs/SIGNUP.md`, "Verification — four independent axes". Phone
+         *     verification is established by signing up and is the only identity check
+         *     a payout depends on; the remaining gate is knowing where to send money.
+         *
+         */
+        get: operations["fetchPayoutReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payout-destination": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The owner's own payout destination
+         * @description The only route in the API that returns a seller their full account
+         *     identifier, and it returns only their own. Operations reads the immutable
+         *     snapshot on a payout instead.
+         *
+         */
+        get: operations["fetchPayoutDestination"];
+        /**
+         * Set or replace the single payout destination
+         * @description Validated and normalised in Go, not only in the browser: a destination is
+         *     where real money is sent by hand by an operator reading a queue, so a
+         *     malformed IBAN is a failed transfer rather than a form annoyance.
+         *
+         *     Replacing a destination never rewrites a payout that has already been
+         *     requested — that payout carries its own snapshot.
+         *
+         */
+        put: operations["setPayoutDestination"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/maintenance/orders": {
         parameters: {
             query?: never;
@@ -1302,6 +1358,11 @@ export interface components {
             /** Format: date-time */
             resolved_at: string | null;
         };
+        /** @description The seller's own view of a payout. The destination fields are a snapshot
+         *     taken when the payout was requested, not a live reference: editing the
+         *     destination afterwards cannot redirect a transfer operations is already
+         *     holding. Only the masked identifier appears here.
+         *      */
         SellerPayout: {
             /** Format: uuid */
             id: string;
@@ -1317,6 +1378,66 @@ export interface components {
             requested_at: string;
             /** Format: date-time */
             processed_at: string | null;
+            destination_kind: components["schemas"]["PayoutDestinationKind"];
+            destination_bank_name?: string;
+            destination_masked_identifier: string;
+        };
+        /** @description The operations view. This is the only representation anywhere in the API
+         *     that carries a full account identifier, because making the transfer by
+         *     hand is impossible without it.
+         *      */
+        MaintenanceSellerPayout: components["schemas"]["SellerPayout"] & {
+            destination_account_holder: string;
+            destination_account_identifier: string;
+        };
+        /**
+         * @description Where a manual transfer is sent. Bank means IBFT to an IBAN.
+         * @enum {string}
+         */
+        PayoutDestinationKind: "bank" | "jazzcash" | "easypaisa";
+        /** @description A destination as the seller typed it. Go normalises and validates it: a
+         *     bank destination needs a checksum-valid Pakistani IBAN and a bank name, a
+         *     wallet destination needs a Pakistani mobile number and no bank name.
+         *      */
+        PayoutDestinationDraft: {
+            kind: components["schemas"]["PayoutDestinationKind"];
+            account_holder_name: string;
+            account_identifier: string;
+            bank_name?: string;
+        };
+        /** @description The ordinary seller-facing read. A replacement write accepts the full
+         *     identifier again, so nothing needs to read it back in order to change it.
+         *      */
+        MaskedPayoutDestination: {
+            kind: components["schemas"]["PayoutDestinationKind"];
+            account_holder_name: string;
+            bank_name?: string;
+            masked_identifier: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description The owner's own destination, including the full identifier. */
+        PayoutDestination: components["schemas"]["MaskedPayoutDestination"] & {
+            account_identifier: string;
+        };
+        /** @description What still stands between this seller and a payout. Independent axes,
+         *     never collapsed into one `is_verified` flag: a seller can be
+         *     phone-verified, selling, and holding a completed sale, and still have
+         *     nowhere to be paid.
+         *      */
+        PayoutReadiness: {
+            /** @description Always true for an existing account: there is no path to a users row
+             *     that does not go through a verified OTP. This is the only identity
+             *     check a payout depends on.
+             *      */
+            phone_verified: boolean;
+            payout_destination: components["schemas"]["MaskedPayoutDestination"] | null;
+            cod_eligible: boolean;
+            /** @description Every reason a payout request would be refused right now, so the
+             *     seller sees all of them at once rather than one per attempt.
+             *      */
+            blockers: "payout_destination_missing"[];
+            can_request_payout: boolean;
         };
         BuyerRefund: {
             /** Format: uuid */
@@ -1401,7 +1522,7 @@ export interface components {
             note: string;
         };
         ManualPaymentQueues: {
-            payouts: components["schemas"]["SellerPayout"][];
+            payouts: components["schemas"]["MaintenanceSellerPayout"][];
             refunds: components["schemas"]["BuyerRefund"][];
         };
         OrderStatusEvent: {
@@ -2952,13 +3073,113 @@ export interface operations {
                     "application/json": components["schemas"]["SellerPayout"];
                 };
             };
-            /** @description Amount exceeds available earnings. */
+            /** @description Amount exceeds available earnings, or no payout destination is set
+             *     yet. The problem `type` distinguishes them.
+             *      */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    fetchPayoutReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Independent readiness axes and every current blocker. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutReadiness"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Start selling first. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+        };
+    };
+    fetchPayoutDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The seller's destination, including the full identifier. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutDestination"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Start selling first. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No destination has been set yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setPayoutDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayoutDestinationDraft"];
+            };
+        };
+        responses: {
+            /** @description Destination stored. The response is masked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaskedPayoutDestination"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Start selling first. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
         };
     };
     listMaintenanceOrders: {
@@ -3079,7 +3300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SellerPayout"];
+                    "application/json": components["schemas"]["MaintenanceSellerPayout"];
                 };
             };
         };

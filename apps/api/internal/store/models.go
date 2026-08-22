@@ -333,6 +333,17 @@ type PaymentAttempt struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type PayoutDestination struct {
+	SellerUserID      uuid.UUID
+	Kind              string
+	AccountHolderName string
+	AccountIdentifier string
+	BankName          *string
+	MaskedIdentifier  string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type Product struct {
 	ID              uuid.UUID
 	ProductTypeID   uuid.UUID
@@ -425,16 +436,21 @@ type SellerEarning struct {
 }
 
 type SellerPayout struct {
-	ID              uuid.UUID
-	SellerUserID    uuid.UUID
-	AmountPaisa     int64
-	Status          string
-	ManualReference *string
-	Note            *string
-	RequestedAt     pgtype.Timestamptz
-	ProcessedAt     pgtype.Timestamptz
-	ProcessedBy     *uuid.UUID
-	UpdatedAt       pgtype.Timestamptz
+	ID                           uuid.UUID
+	SellerUserID                 uuid.UUID
+	AmountPaisa                  int64
+	Status                       string
+	ManualReference              *string
+	Note                         *string
+	RequestedAt                  pgtype.Timestamptz
+	ProcessedAt                  pgtype.Timestamptz
+	ProcessedBy                  *uuid.UUID
+	UpdatedAt                    pgtype.Timestamptz
+	DestinationKind              string
+	DestinationAccountHolder     string
+	DestinationAccountIdentifier string
+	DestinationBankName          *string
+	DestinationMaskedIdentifier  string
 }
 
 type Session struct {

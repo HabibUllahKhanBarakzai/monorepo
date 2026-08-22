@@ -117,8 +117,8 @@ export function SellerForm({
 					{isBoutique ? "Open my storefront" : "Start selling"}
 				</SubmitButton>
 				<p className="text-ink-subtle text-center text-[0.8125rem]">
-					You are doing this as <span className="text-ink-muted font-mono">@{handle}</span>. No CNIC or bank
-					details yet — those come after your first sale.
+					You are doing this as <span className="text-ink-muted font-mono">@{handle}</span>. No bank details
+					yet — those come after your first sale.
 				</p>
 			</div>
 		</form>

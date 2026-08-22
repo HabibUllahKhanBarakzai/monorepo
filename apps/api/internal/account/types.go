@@ -140,7 +140,7 @@ func accountFrom(row store.FetchAccountRow) Account {
 				RejectionReason: row.CnicRejectionReason,
 				Last4:           row.CnicLast4,
 			},
-			PayoutDestinationSet: false,
+			PayoutDestinationSet: row.PayoutDestinationSet,
 			CodEligible:          row.CompletedPrepaidOrders > 0,
 		},
 	}

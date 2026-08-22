@@ -43,6 +43,9 @@ import type {
 	SellerRegistration,
 	SellerPaymentSummary,
 	SellerPayout,
+	PayoutReadiness,
+	PayoutDestinationDraft,
+	MaskedPayoutDestination,
 	Review,
 	ReviewDraft,
 	PublicSellerProfile,
@@ -71,7 +74,7 @@ const LISTING_INTAKE_TIMEOUT_MS = process.env.NODE_ENV === "production" ? 12_000
 const MARKETPLACE_SEARCH_TIMEOUT_MS = 12_000;
 
 interface RequestOptions {
-	readonly method: "GET" | "POST" | "PATCH" | "DELETE";
+	readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 	readonly path: string;
 	readonly body?: unknown;
 	/** Sent as the session cookie. Absent means an anonymous call. */
@@ -623,6 +626,29 @@ export async function fetchSellerPayments(sessionToken: string): Promise<Result<
 		path: "/v1/me/seller/payments",
 		sessionToken,
 		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function fetchPayoutReadiness(sessionToken: string): Promise<Result<PayoutReadiness>> {
+	const result = await execute<PayoutReadiness>({
+		method: "GET",
+		path: "/v1/me/payout-readiness",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function setPayoutDestination(
+	sessionToken: string,
+	draft: PayoutDestinationDraft,
+): Promise<Result<MaskedPayoutDestination>> {
+	const result = await execute<MaskedPayoutDestination>({
+		method: "PUT",
+		path: "/v1/me/payout-destination",
+		body: draft,
+		sessionToken,
 	});
 	return result.ok ? success(result.data.body) : result;
 }

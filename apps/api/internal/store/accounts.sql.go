@@ -123,6 +123,7 @@ select u.id, u.phone, u.handle, u.locale, u.legal_name, u.staff_role, u.created_
        coalesce(c.state, 'not_submitted') as cnic_state,
        c.rejection_reason                 as cnic_rejection_reason,
        c.cnic_last4                       as cnic_last4,
+       (d.seller_user_id is not null)::boolean as payout_destination_set,
        (select count(*)::bigint
           from orders o
          where o.buyer_user_id = u.id
@@ -131,6 +132,7 @@ select u.id, u.phone, u.handle, u.locale, u.legal_name, u.staff_role, u.created_
 from users u
          left join sellers s on s.user_id = u.id
          left join cnic_verifications c on c.user_id = u.id
+         left join payout_destinations d on d.seller_user_id = u.id
 where u.id = $1
   and u.deleted_at is null
 `
@@ -152,6 +154,7 @@ type FetchAccountRow struct {
 	CnicState              string
 	CnicRejectionReason    *string
 	CnicLast4              *string
+	PayoutDestinationSet   bool
 	CompletedPrepaidOrders int64
 }
 
@@ -185,6 +188,7 @@ func (q *Queries) FetchAccount(ctx context.Context, id uuid.UUID) (FetchAccountR
 		&i.CnicState,
 		&i.CnicRejectionReason,
 		&i.CnicLast4,
+		&i.PayoutDestinationSet,
 		&i.CompletedPrepaidOrders,
 	)
 	return i, err

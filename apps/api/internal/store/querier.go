@@ -94,6 +94,11 @@ type Querier interface {
 	FetchOwnedListingIntakeSession(ctx context.Context, arg FetchOwnedListingIntakeSessionParams) (ListingIntakeSession, error)
 	FetchOwnedMediaAssets(ctx context.Context, arg FetchOwnedMediaAssetsParams) ([]MediaAsset, error)
 	FetchPaymentAttemptForUpdate(ctx context.Context, id uuid.UUID) (PaymentAttempt, error)
+	FetchPayoutDestination(ctx context.Context, sellerUserID uuid.UUID) (PayoutDestination, error)
+	// Every axis a seller can see about their own payout readiness, in one row.
+	// Selected from sellers so a non-seller is a no-row result rather than a row of
+	// nulls that reads like a seller with nothing set up.
+	FetchPayoutReadiness(ctx context.Context, sellerUserID uuid.UUID) (FetchPayoutReadinessRow, error)
 	FetchPendingModerationContext(ctx context.Context, id uuid.UUID) (FetchPendingModerationContextRow, error)
 	FetchPublicListing(ctx context.Context, id uuid.UUID) (FetchPublicListingRow, error)
 	FetchPublicSellerProfile(ctx context.Context, handle *string) (FetchPublicSellerProfileRow, error)
@@ -101,6 +106,10 @@ type Querier interface {
 	FetchSellerPaymentIdentity(ctx context.Context, sellerUserID uuid.UUID) (uuid.UUID, error)
 	FetchSellerPaymentSummary(ctx context.Context, sellerUserID uuid.UUID) (FetchSellerPaymentSummaryRow, error)
 	FetchSellerPayoutForUpdate(ctx context.Context, id uuid.UUID) (SellerPayout, error)
+	// What RequestPayout has to know inside its own transaction: the full
+	// destination to snapshot onto the payout, or nothing if the seller has not set
+	// one yet. Left-joined from sellers so a non-seller is a no-row result.
+	FetchSellerPayoutGate(ctx context.Context, sellerUserID uuid.UUID) (FetchSellerPayoutGateRow, error)
 	FetchSellerReputation(ctx context.Context, sellerUserID uuid.UUID) (FetchSellerReputationRow, error)
 	FetchUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	// Query names are business language. The rule "a deleted account keeps its
@@ -136,6 +145,9 @@ type Querier interface {
 	// Solo and boutique differ only in the storefront columns. Buyer eligibility
 	// remains gated by prepaid history; seller COD policy has a conservative default.
 	InsertSeller(ctx context.Context, arg InsertSellerParams) (Seller, error)
+	// The destination is snapshotted, not referenced. A seller who edits their bank
+	// details after requesting a payout must not be able to redirect the transfer
+	// operations is already holding in its queue.
 	InsertSellerPayout(ctx context.Context, arg InsertSellerPayoutParams) (SellerPayout, error)
 	InsertSession(ctx context.Context, arg InsertSessionParams) (InsertSessionRow, error)
 	InsertUser(ctx context.Context, arg InsertUserParams) (User, error)
@@ -183,6 +195,7 @@ type Querier interface {
 	MarkBuyerRefundFailed(ctx context.Context, arg MarkBuyerRefundFailedParams) (BuyerRefund, error)
 	MarkFulfilmentDelivered(ctx context.Context, arg MarkFulfilmentDeliveredParams) error
 	MarkFulfilmentDispatched(ctx context.Context, arg MarkFulfilmentDispatchedParams) error
+	MarkMediaAssetDeleted(ctx context.Context, id uuid.UUID) error
 	MarkNegotiationOfferPurchased(ctx context.Context, arg MarkNegotiationOfferPurchasedParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
 	MarkOrderCODConfirmed(ctx context.Context, arg MarkOrderCODConfirmedParams) (Order, error)
@@ -233,6 +246,11 @@ type Querier interface {
 	UpdateProduct(ctx context.Context, arg UpdateProductParams) (Product, error)
 	UpdateProductVariant(ctx context.Context, arg UpdateProductVariantParams) (ProductVariant, error)
 	UpsertOrderFulfilment(ctx context.Context, arg UpsertOrderFulfilmentParams) (OrderFulfilment, error)
+	// Payout destinations ------------------------------------------------------------
+	// One destination per seller. Replacing it rewrites the row; requested payouts
+	// keep their own snapshot, so an edit here cannot redirect a transfer that
+	// operations has already been told to make.
+	UpsertPayoutDestination(ctx context.Context, arg UpsertPayoutDestinationParams) (PayoutDestination, error)
 	UserIsAdmin(ctx context.Context, id uuid.UUID) (bool, error)
 	WithdrawNegotiation(ctx context.Context, arg WithdrawNegotiationParams) (Negotiation, error)
 	WithdrawNegotiationOffer(ctx context.Context, arg WithdrawNegotiationOfferParams) (NegotiationOffer, error)

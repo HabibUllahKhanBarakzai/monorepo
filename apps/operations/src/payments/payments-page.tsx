@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { userMessage } from "@/api/result";
-import type { BuyerRefund, SellerPayout } from "@/api/types";
+import type { BuyerRefund, MaintenanceSellerPayout } from "@/api/types";
 import { formatDateTime, formatPaisa } from "@/core/format";
 import { useRemoteData } from "@/core/use-remote-data";
 import { FailurePanel, LoadingPanel } from "@/ui/remote-panel";
 import { decidePayout, decideRefund, listManualPayments } from "./api";
-import { planManualPaymentDecision } from "./planners";
+import { planManualPaymentDecision, planPayoutTransfer } from "./planners";
 
 export function PaymentsPage() {
 	const { remote, reload } = useRemoteData(listManualPayments, []);
@@ -82,7 +82,7 @@ function PaymentCard({
 	kind,
 	reload,
 }: {
-	readonly item: SellerPayout | BuyerRefund;
+	readonly item: MaintenanceSellerPayout | BuyerRefund;
 	readonly kind: "payout" | "refund";
 	readonly reload: () => void;
 }) {
@@ -122,13 +122,14 @@ function PaymentCard({
 					<br />
 					<small className="muted">
 						{kind === "payout"
-							? `Seller ${(item as SellerPayout).seller_user_id.slice(0, 8)}`
+							? `Seller ${(item as MaintenanceSellerPayout).seller_user_id.slice(0, 8)}`
 							: `Order ${(item as BuyerRefund).order_id.slice(0, 8)}`}{" "}
 						· {formatDateTime(item.requested_at)}
 					</small>
 				</div>
 				<strong>{item.status.replace("_", " ")}</strong>
 			</div>
+			{kind === "payout" ? <TransferInstruction payout={item as MaintenanceSellerPayout} /> : null}
 			{item.manual_reference ? <p>Reference: {item.manual_reference}</p> : null}
 			{actionable ? (
 				<form className="form-stack compact" onSubmit={submit}>
@@ -154,5 +155,44 @@ function PaymentCard({
 				</form>
 			) : null}
 		</article>
+	);
+}
+
+/**
+ * Everything needed to make the transfer by hand, and nothing that is not.
+ *
+ * These values are the snapshot the payout carried at request time, so what is
+ * shown here is where the seller asked to be paid then — not wherever their
+ * destination points now.
+ */
+function TransferInstruction({ payout }: { readonly payout: MaintenanceSellerPayout }) {
+	const instruction = planPayoutTransfer(payout);
+	if (instruction.legacy)
+		return (
+			<p className="muted" data-testid="payout-destination-legacy">
+				This payout predates payout destinations. Confirm the account with the seller before transferring.
+			</p>
+		);
+	return (
+		<dl className="detail-grid" data-testid="payout-destination">
+			<div>
+				<dt>Method</dt>
+				<dd>{instruction.methodLabel}</dd>
+			</div>
+			{instruction.bankName ? (
+				<div>
+					<dt>Bank</dt>
+					<dd>{instruction.bankName}</dd>
+				</div>
+			) : null}
+			<div>
+				<dt>Account holder</dt>
+				<dd>{instruction.accountHolder}</dd>
+			</div>
+			<div>
+				<dt>{instruction.identifierLabel}</dt>
+				<dd style={{ fontFamily: "var(--font-mono, monospace)" }}>{instruction.identifier}</dd>
+			</div>
+		</dl>
 	);
 }

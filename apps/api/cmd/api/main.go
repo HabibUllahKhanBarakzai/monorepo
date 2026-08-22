@@ -25,6 +25,7 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/notify"
 	"github.com/prelovedpk/preloved/apps/api/internal/order"
 	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
+	"github.com/prelovedpk/preloved/apps/api/internal/payoutdestination"
 	"github.com/prelovedpk/preloved/apps/api/internal/pg"
 	"github.com/prelovedpk/preloved/apps/api/internal/review"
 )
@@ -103,11 +104,12 @@ func run(log *slog.Logger) error {
 	paymentTrackingService := paymenttracking.NewService(db, clock.System{}, notificationService)
 	reviewService := review.NewService(db, clock.System{}, notificationService)
 	negotiationService := negotiation.NewService(db, clock.System{}, notificationService)
+	payoutDestinations := payoutdestination.NewService(db)
 	go expireAbandonedCheckouts(ctx, orderService, log)
 
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.NewServer(accounts, listingService, intakeService, searchService, mediaService, moderationService, negotiationService, notificationService, orderService, paymentTrackingService, reviewService, log, cfg).Routes(),
+		Handler:           httpapi.NewServer(accounts, listingService, intakeService, searchService, mediaService, moderationService, negotiationService, notificationService, orderService, paymentTrackingService, reviewService, payoutDestinations, log, cfg).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
