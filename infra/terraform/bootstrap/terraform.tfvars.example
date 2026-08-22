@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars and edit. terraform.tfvars is gitignored; this file
+# is the committed record of what has to be filled in.
+
+project_id        = "preloved-prod"
+state_bucket_name = "preloved-prod-tfstate"
+
+# asia-south1 (Mumbai) is the closest GCP region to Pakistan. There is no
+# Pakistan region — see README.md, "Data residency", before committing to this
+# for production traffic.
+region                = "asia-south1"
+state_bucket_location = "asia-south1"
+
+# Turn on when CI starts applying, not before.
+# create_terraform_service_account = true
