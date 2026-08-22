@@ -52,11 +52,22 @@ generate "provider" {
     provider "google" {
       project = "${local.account.project_id}"
       region  = "${local.region.region}"
+
+      # Some Google APIs — billing budgets among them — refuse a request from
+      # user credentials unless it names a project to bill the quota to. The
+      # provider only forwards the one recorded by `gcloud auth
+      # application-default set-quota-project` when this is on. Without it the
+      # failure is a 403 that reads like a permissions problem and is not one.
+      billing_project       = "${local.account.project_id}"
+      user_project_override = true
     }
 
     provider "google-beta" {
       project = "${local.account.project_id}"
       region  = "${local.region.region}"
+
+      billing_project       = "${local.account.project_id}"
+      user_project_override = true
     }
   HCL
 }
