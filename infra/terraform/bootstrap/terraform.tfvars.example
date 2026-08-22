@@ -1,8 +1,8 @@
 # Copy to terraform.tfvars and edit. terraform.tfvars is gitignored; this file
 # is the committed record of what has to be filled in.
 
-project_id        = "preloved-prod"
-state_bucket_name = "preloved-prod-tfstate"
+project_id        = "project-45b8f307-1e5e-458b-86b"
+state_bucket_name = "project-45b8f307-1e5e-458b-86b-tfstate"
 
 # From `gcloud billing accounts list`.
 billing_account_id = "014A79-0947C3-7F31B6"

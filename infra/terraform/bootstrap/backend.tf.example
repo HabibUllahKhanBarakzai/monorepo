@@ -9,7 +9,7 @@
 
 terraform {
   backend "gcs" {
-    bucket = "preloved-prod-tfstate"
+    bucket = "project-45b8f307-1e5e-458b-86b-tfstate"
     prefix = "bootstrap"
   }
 }
