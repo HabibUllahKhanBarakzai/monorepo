@@ -1,3 +1,8 @@
+# Renamed to .example on purpose: Terragrunt treats any directory holding a
+# terragrunt.hcl as a live unit, so a template left under that name breaks
+# `run --all` for the whole stack. Drop the suffix once you have copied this
+# directory and filled in account.hcl.
+
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }
