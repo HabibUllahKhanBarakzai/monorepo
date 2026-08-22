@@ -113,9 +113,17 @@ This is the part the structure exists for:
 
 ```sh
 cp -r accounts/_template accounts/preloved-staging
-mv accounts/preloved-staging/REGION accounts/preloved-staging/asia-south1
-# edit account.hcl (4 values) and region.hcl (2 values)
+cd accounts/preloved-staging
+mv REGION asia-south1
+mv asia-south1/project-services/terragrunt.hcl.example \
+   asia-south1/project-services/terragrunt.hcl
+# edit account.hcl (4 values) and asia-south1/region.hcl (2 values)
 ```
+
+The template's unit config ships as `terragrunt.hcl.example` rather than
+`terragrunt.hcl`. Terragrunt treats any directory holding a `terragrunt.hcl` as
+a live unit, so a template under that name gets picked up by `run --all` and
+fails the whole stack on its placeholder values.
 
 Then run the bootstrap against the new project and apply. No module changes, no
 `_envcommon` changes. Where staging genuinely differs — a smaller VM, a shorter
