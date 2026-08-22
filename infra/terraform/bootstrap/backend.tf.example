@@ -1,0 +1,15 @@
+# After the first apply, the bootstrap can keep its own state in the bucket it
+# created — which is the tidy resolution of the chicken-and-egg, rather than
+# leaving one module's state on somebody's laptop forever.
+#
+#   cp backend.tf.example backend.tf
+#   terraform init -migrate-state
+#
+# Replace the bucket name with the `state_bucket` output.
+
+terraform {
+  backend "gcs" {
+    bucket = "preloved-prod-tfstate"
+    prefix = "bootstrap"
+  }
+}

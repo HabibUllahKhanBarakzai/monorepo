@@ -17,10 +17,12 @@ migrations in `apps/api` are its only schema owner.
 
 ## `terraform/`
 
-Cloud provisioning. Empty until the hosting target is chosen.
+Cloud provisioning for Google Cloud, with Terragrunt supplying account and
+region. See `terraform/README.md` for the layout and for how to stand the stack
+up in a new GCP account.
 
-`*.tfstate` and `*.tfvars` are gitignored — state contains secrets. Use a remote
-backend before there is more than one person or machine applying changes.
+State lives in a per-account GCS bucket created by `terraform/bootstrap/`;
+`*.tfstate` and `*.tfvars` are gitignored because they contain secrets.
 
 ## Dockerfiles
 
