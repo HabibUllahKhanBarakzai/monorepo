@@ -17,10 +17,13 @@ import (
 )
 
 type Locale string
+type StaffRole string
 
 const (
 	English Locale = "en"
 	Urdu    Locale = "ur"
+
+	StaffAdmin StaffRole = "admin"
 )
 
 func (l Locale) Supported() bool { return l == English || l == Urdu }
@@ -106,6 +109,7 @@ type Account struct {
 	Handle       *string
 	Locale       Locale
 	LegalName    *string
+	StaffRole    *StaffRole
 	JoinedAt     time.Time
 	Verification Verification
 	Seller       *Seller
@@ -125,6 +129,7 @@ func accountFrom(row store.FetchAccountRow) Account {
 		Handle:    row.User.Handle,
 		Locale:    Locale(row.User.Locale),
 		LegalName: row.User.LegalName,
+		StaffRole: staffRole(row.User.StaffRole),
 		JoinedAt:  row.User.CreatedAt.Time,
 		Verification: Verification{
 			// Phone verification is what the account's existence means: there is
@@ -135,10 +140,8 @@ func accountFrom(row store.FetchAccountRow) Account {
 				RejectionReason: row.CnicRejectionReason,
 				Last4:           row.CnicLast4,
 			},
-			// Both arrive with the payout slice. Hard-coded false is honest:
-			// nothing in this codebase can yet set them true.
 			PayoutDestinationSet: false,
-			CodEligible:          false,
+			CodEligible:          row.CompletedPrepaidOrders > 0,
 		},
 	}
 
@@ -174,6 +177,14 @@ func accountFrom(row store.FetchAccountRow) Account {
 	}
 	account.Seller = &seller
 	return account
+}
+
+func staffRole(raw *string) *StaffRole {
+	if raw == nil {
+		return nil
+	}
+	role := StaffRole(*raw)
+	return &role
 }
 
 func fbrStatus(raw *string) *FbrStatus {

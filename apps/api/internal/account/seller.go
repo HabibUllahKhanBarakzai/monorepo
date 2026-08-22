@@ -82,9 +82,6 @@ func (s *Service) StartSelling(ctx context.Context, userID uuid.UUID, registrati
 	}
 
 	err = s.db.Write(ctx, func(q *store.Queries) error {
-		// COD stays off and the ceiling stays zero: COD unlocks after one
-		// delivered prepaid order, and the trust tier then governs the ceiling.
-		// Neither is a column this call is allowed to set.
 		_, err := q.InsertSeller(ctx, params)
 		return err
 	})

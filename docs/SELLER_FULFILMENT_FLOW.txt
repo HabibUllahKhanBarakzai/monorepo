@@ -1,0 +1,390 @@
+PRELOVED: SELLER FULFILMENT FLOW IMPLEMENTATION BRIEF
+=====================================================
+
+Purpose
+-------
+Complete the seller fulfilment flow from a successfully paid order through
+handover, transit, and delivery. This is the first order-flow milestone. Work
+inside the existing architecture and state machine; do not replace the order
+system or create another backend service.
+
+The result must work end to end for:
+
+1. The seller in apps/web.
+2. The operations team in apps/operations.
+3. The buyer in apps/web.
+4. The Go API in apps/api, which remains the sole authority for state and
+   permissions.
+
+Do not implement disputes, refunds, payouts, notifications, or a real courier
+provider in this milestone. Preserve the existing dispute and inspection code,
+but do not expand it here.
+
+
+Repository and commands
+-----------------------
+Repository root:
+  /Users/habib/preloved/monorepo
+
+Applications:
+  apps/api         Go API, PostgreSQL ownership, OpenAPI contract
+  apps/web         Next.js buyer and seller application
+  apps/operations  React + TypeScript internal operations portal
+
+Useful commands:
+  make up
+  make api-run
+  make web-dev
+  make operations-dev
+  make api-test
+  make web-verify
+  make operations-verify
+  make contracts
+  make operations-contract
+
+Read the existing implementation before editing:
+  apps/api/internal/order/workflow.go
+  apps/api/internal/order/types.go
+  apps/api/internal/httpapi/order.go
+  apps/api/queries/orders.sql
+  apps/api/openapi.yaml
+  apps/api/journey/checkout_test.go
+  apps/web/src/app/listings/orders/page.tsx
+  apps/web/src/app/listings/orders/[id]/page.tsx
+  apps/web/src/app/order-actions.ts
+  apps/web/src/lib/order/planners.ts
+  apps/operations/src/orders/orders-page.tsx
+  apps/operations/src/orders/order-detail-page.tsx
+  apps/operations/src/orders/planners.ts
+
+
+What already exists
+-------------------
+Do not duplicate these capabilities:
+
+1. Order states already include:
+   pending_payment -> paid -> fulfilment_planned -> in_transit -> delivered
+
+2. The API already supports three fulfilment methods:
+   dropoff
+   courier_pickup
+   self_ship
+
+3. The seller API already supports:
+   plan_fulfilment
+   dispatch_self_ship
+
+4. The operations API already supports:
+   mark_in_transit
+   mark_delivered
+
+5. A fulfilment record already contains:
+   method
+   carrier
+   tracking_number
+   pickup_window
+   handover_reference
+   delivery_code
+   planned_at
+   dispatched_at
+   delivered_at
+   inspection_expires_at
+
+6. Buyer address privacy is already intentional:
+   - Buyer responses may contain the buyer's address.
+   - Operations responses may contain the address.
+   - Seller responses must not contain the buyer's street address or phone.
+   - Seller responses must not expose the delivery code.
+
+7. The order transition function uses a conditional database update and writes
+   order_status_events. Preserve this transaction and audit behavior.
+
+8. There is already a broad journey test named:
+   TestOrderMovesFromSellerHandoverThroughProtectedDisputeAndOperationsResolution
+
+The implementation is incomplete from a product perspective. The existing
+form shows irrelevant fields for every method, pickup is free text, operations
+has a generic order queue instead of a clear handover queue, and method-specific
+transition rules are not strict enough.
+
+
+Required user flows
+-------------------
+
+FLOW A: SELLER SEES A PAID ORDER
+
+1. After payment confirmation, the order appears in /listings/orders.
+2. A paid order must be visually identified as requiring seller action.
+3. The order detail page must explain that the seller must select a handover
+   method before shipping or handing over the parcel.
+4. The seller can only read or mutate their own orders. Keep API ownership
+   checks; do not rely on route protection alone.
+
+
+FLOW B: SELLER CHOOSES DROPOFF
+
+1. Seller selects "Drop off nearby".
+2. Carrier, tracking number, and pickup window fields must not be submitted.
+3. API creates or updates the fulfilment plan and changes:
+   paid -> fulfilment_planned
+4. The seller sees:
+   - handover method
+   - handover reference
+   - clear instruction to take the parcel to a supported drop-off point
+   - status saying that handover is awaited
+5. Operations sees the order in an "Awaiting handover" queue.
+6. Operations marks it in transit only after physical handover is confirmed.
+7. Seller must not be able to dispatch a dropoff order themselves.
+
+
+FLOW C: SELLER CHOOSES COURIER PICKUP
+
+1. Seller selects "Courier pickup".
+2. Show a controlled list of pickup-window choices. Do not use an unrestricted
+   free-text input in the UI.
+3. Keep the existing pickup_window contract for this milestone. Store the
+   selected display value as text. Do not add a courier scheduling service yet.
+4. Carrier and tracking number fields must not be submitted.
+5. pickup_window is required and must be normalized and length-limited by the
+   API. Empty or unknown/unsupported UI values must be rejected before the
+   request is sent. The API remains authoritative for required-field checking.
+6. API changes paid -> fulfilment_planned.
+7. Seller sees the selected window and handover reference.
+8. Operations sees the order in "Awaiting handover", including its pickup
+   window and seller-safe identifying information.
+9. Operations marks the order in transit after pickup occurs.
+10. Seller must not be able to dispatch a courier-pickup order themselves.
+
+Use a small typed registry as the frontend source of truth for available pickup
+window options. Keep it easy to replace with provider-supplied slots later. Do
+not scatter raw option strings through components and planners.
+
+
+FLOW D: SELLER CHOOSES SELF-SHIP
+
+1. Seller selects "Ship it yourself".
+2. Show only carrier and tracking-number fields.
+3. Both carrier and tracking number are required.
+4. pickup_window must not be submitted.
+5. API normalizes carrier whitespace and trims tracking number. Add reasonable
+   maximum lengths and return field-specific 422 validation problems.
+6. API changes paid -> fulfilment_planned.
+7. Seller sees the saved carrier, tracking number, and handover reference.
+8. Seller explicitly presses "Confirm parcel dispatched" only after handing the
+   parcel to the carrier.
+9. That action changes fulfilment_planned -> in_transit and records dispatched_at.
+10. dispatch_self_ship must remain invalid for dropoff and courier_pickup.
+11. Operations should not use the ordinary "Mark in transit" action for a
+    self-ship order. The seller owns this transition. Do not add an override
+    workflow in this milestone.
+
+
+FLOW E: OPERATIONS CONFIRMS TRANSIT AND DELIVERY
+
+1. Add an obvious operations filter or queue for orders with status
+   fulfilment_planned. Label it "Awaiting handover" in the UI; do not rename the
+   persisted enum.
+2. Queue rows should make the work actionable by showing:
+   - order number and item title
+   - handover method
+   - handover reference
+   - pickup window when relevant
+   - how long the order has been waiting, or at least planned_at
+3. On the detail page:
+   - For dropoff and courier_pickup in fulfilment_planned, show Mark in transit.
+   - For self_ship in fulfilment_planned, explain that seller dispatch is awaited
+     and do not show the normal operations transit button.
+   - For any in_transit order, show Confirm delivered.
+4. Mark in transit records dispatched_at and an audit event.
+5. Confirm delivered changes in_transit -> delivered, records delivered_at, and
+   sets inspection_expires_at to the existing 48-hour inspection window.
+6. Repeated, stale, or invalid transitions must return the existing action-not-
+   allowed response; they must not create duplicate audit events.
+
+These are manual operations controls for the MVP. Do not pretend they are
+courier webhooks. A courier-provider adapter and signed webhook will be a later
+milestone.
+
+
+FLOW F: BUYER AND SELLER SEE CONSISTENT STATUS
+
+1. After each transition, buyer and seller GET endpoints must report the same
+   canonical order status and timestamps.
+2. Buyer purchase detail should show:
+   - current status
+   - carrier/tracking when present
+   - dispatched time when present
+   - delivered time when present
+   - inspection deadline after delivery
+3. Seller sale detail should show the same non-private fulfilment progress.
+4. Seller must continue to receive neither buyer address/phone nor delivery
+   code.
+5. Buyer may see their own delivery code at the existing appropriate stage.
+6. Operations may see the delivery details required to perform delivery work.
+7. Render a readable order timeline from order.events on buyer, seller, and
+   operations detail pages. Use user-facing labels; do not display raw source or
+   enum strings without formatting.
+
+
+Backend requirements
+--------------------
+
+1. Keep the state machine in apps/api/internal/order. UI code must not invent
+   successful state changes.
+2. Tighten normalizeFulfilment:
+   - reject unknown method
+   - dropoff accepts no method-specific fields
+   - courier_pickup requires pickup_window
+   - self_ship requires carrier and tracking_number
+   - normalize whitespace
+   - enforce maximum lengths with field-specific validation problems
+   - clear fields that do not belong to the selected method before persistence
+3. Tighten MaintenanceTransit so it accepts only dropoff or courier_pickup.
+   Self-ship must move to in_transit through DispatchSelfShip.
+4. Keep every read and write scoped to the authenticated buyer, seller, or
+   admin. Return not-found for another seller's order rather than revealing it.
+5. Keep the database transaction and row-lock/conditional transition behavior.
+6. Keep fulfilment plan editing allowed only while status is paid or
+   fulfilment_planned. Once in transit, the plan is immutable.
+7. Preserve the existing handover reference and delivery code when a seller
+   edits a plan. Never regenerate them during an update.
+8. Update apps/api/openapi.yaml first for any contract clarification. Regenerate
+   both TypeScript schemas afterward. Do not manually edit generated schema.ts.
+9. Avoid a migration unless it is genuinely required. The current schema is
+   sufficient for this milestone.
+
+
+Seller web requirements
+-----------------------
+
+1. Improve /listings/orders so orders needing action are apparent and appear
+   before orders that need no seller action.
+2. Refactor the fulfilment form into focused components/planners if needed.
+3. Show fields conditionally by method. Hidden fields must not remain in the
+   submitted FormData.
+4. Use a typed registry for method labels, descriptions, and pickup options.
+5. Validate the planned payload in a pure planner before the server action calls
+   the API. The API must still validate independently.
+6. Display server field errors next to the relevant input where practical. Do
+   not collapse every error into an unexplained page failure.
+7. Disable submit while pending and provide clear saved/transition feedback.
+8. Preserve server-side session handling. Do not expose the API session token in
+   browser JavaScript.
+9. Add the readable event timeline described above.
+
+
+Operations portal requirements
+------------------------------
+
+1. Keep API access inside apps/operations/src/api and the orders capability.
+2. Add the Awaiting handover filter/label and actionable row data.
+3. Make planCourierAction method-aware, not status-only.
+4. Never render Mark in transit for a self_ship plan.
+5. Continue to handle loading, failure, empty, and mutation-pending states
+   explicitly.
+6. Refresh canonical order data after a successful mutation.
+7. Display the event timeline and relevant fulfilment timestamps.
+8. The Go API must continue to recheck admin authorization for every request.
+
+
+Required tests
+--------------
+
+GO DOMAIN/JOURNEY TESTS
+
+Add or extend tests that prove:
+
+1. paid -> fulfilment_planned for dropoff.
+2. paid -> fulfilment_planned for courier_pickup with a pickup window.
+3. courier_pickup without a window returns 422 with pickup_window problem.
+4. self_ship without carrier or tracking returns 422 with field problems.
+5. irrelevant fields are cleared when changing method before dispatch.
+6. handover reference and delivery code remain stable after editing a plan.
+7. seller cannot dispatch dropoff or courier_pickup.
+8. seller can dispatch self_ship and the order becomes in_transit.
+9. operations can mark dropoff and courier_pickup in transit.
+10. operations cannot ordinarily mark self_ship in transit.
+11. operations can mark an in_transit order delivered.
+12. delivered_at and inspection_expires_at are written exactly once.
+13. invalid or repeated transitions do not add duplicate events.
+14. seller cannot access another seller's order.
+15. buyer cannot access maintenance endpoints.
+16. seller response does not contain address, phone, or delivery code.
+17. buyer, seller, and operations reads agree on status after transitions.
+
+WEB TESTS
+
+Add behavior-focused tests for pure planners/registries proving:
+
+1. Each method produces only its allowed API fields.
+2. Self-ship requires carrier and tracking.
+3. Courier pickup requires a supported pickup option.
+4. Dropoff carries no irrelevant fields.
+5. Unknown method/action values are rejected.
+
+OPERATIONS TESTS
+
+Add tests proving:
+
+1. dropoff fulfilment_planned exposes mark_in_transit.
+2. courier_pickup fulfilment_planned exposes mark_in_transit.
+3. self_ship fulfilment_planned does not expose mark_in_transit.
+4. in_transit exposes mark_delivered.
+5. other states expose neither courier action.
+
+
+Manual backend verification
+---------------------------
+Unit tests alone are not enough. Run a real local API flow against PostgreSQL:
+
+1. Create or reuse a seller, buyer, and admin.
+2. Create and publish a listing.
+3. Create checkout as buyer and confirm the demo payment.
+4. Fetch the paid order as seller.
+5. Plan each fulfilment method on separate paid orders.
+6. Exercise the valid dispatch/transit path for each method.
+7. Confirm delivery through operations.
+8. Fetch the final order as buyer, seller, and operations.
+9. Verify status, fulfilment timestamps, privacy rules, and event history.
+10. Exercise at least one invalid transition and verify it does not change state.
+
+Do not mutate production or remote data. This verification is for the local
+development database only.
+
+
+Definition of done
+------------------
+This milestone is complete only when all of the following are true:
+
+1. All three handover methods work through the backend API.
+2. The seller UI asks only for fields relevant to the chosen method.
+3. Operations has a clear Awaiting handover workflow.
+4. Method-specific actors control the correct transit transition.
+5. Buyer, seller, and operations views agree after every transition.
+6. Privacy boundaries are retained.
+7. Audit events and timestamps are correct and non-duplicated.
+8. OpenAPI and generated TypeScript contracts are current.
+9. Go tests, web verification, and operations verification pass.
+10. The real local backend flow has been run successfully and its result is
+    reported, including the order IDs used and final statuses.
+
+
+Out of scope for this milestone
+-------------------------------
+
+Do not expand the task into:
+
+- Real courier-provider API integration or webhooks
+- Courier rate shopping
+- Route optimization
+- Printing shipping labels
+- SMS, WhatsApp, email, or push notifications
+- Buyer disputes or evidence uploads
+- Refund execution
+- Seller wallet release or payouts
+- Partial refunds
+- Staff role redesign
+- General support tooling
+
+Leave clean extension points for those flows, but ship the manual, internally
+operated fulfilment lifecycle first.

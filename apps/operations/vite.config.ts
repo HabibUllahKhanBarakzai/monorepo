@@ -1,0 +1,15 @@
+import { fileURLToPath, URL } from "node:url";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+	plugins: [react()],
+	resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+	server: {
+		proxy: {
+			"/v1": { target: "http://localhost:8080", changeOrigin: true },
+			"/media": { target: "http://localhost:8080", changeOrigin: true },
+		},
+	},
+	test: { environment: "node", include: ["src/**/*.test.ts"] },
+});

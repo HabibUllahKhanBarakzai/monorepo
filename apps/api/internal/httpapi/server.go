@@ -19,7 +19,15 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/account"
 	"github.com/prelovedpk/preloved/apps/api/internal/config"
 	"github.com/prelovedpk/preloved/apps/api/internal/listing"
+	"github.com/prelovedpk/preloved/apps/api/internal/listingintake"
+	"github.com/prelovedpk/preloved/apps/api/internal/marketplacesearch"
 	"github.com/prelovedpk/preloved/apps/api/internal/media"
+	"github.com/prelovedpk/preloved/apps/api/internal/moderation"
+	"github.com/prelovedpk/preloved/apps/api/internal/negotiation"
+	"github.com/prelovedpk/preloved/apps/api/internal/notification"
+	"github.com/prelovedpk/preloved/apps/api/internal/order"
+	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
+	"github.com/prelovedpk/preloved/apps/api/internal/review"
 )
 
 // SessionCookie is the cookie the browser holds. The web app's BFF re-issues it
@@ -27,15 +35,23 @@ import (
 const SessionCookie = "preloved_session"
 
 type Server struct {
-	accounts *account.Service
-	listings *listing.Service
-	media    *media.Service
-	log      *slog.Logger
-	cfg      config.Config
+	accounts           *account.Service
+	listings           *listing.Service
+	intake             *listingintake.Service
+	search             *marketplacesearch.Service
+	media              *media.Service
+	reviews            *moderation.Service
+	offers             *negotiation.Service
+	notifications      *notification.Service
+	orders             *order.Service
+	payments           *paymenttracking.Service
+	transactionReviews *review.Service
+	log                *slog.Logger
+	cfg                config.Config
 }
 
-func NewServer(accounts *account.Service, listings *listing.Service, media *media.Service, log *slog.Logger, cfg config.Config) *Server {
-	return &Server{accounts: accounts, listings: listings, media: media, log: log, cfg: cfg}
+func NewServer(accounts *account.Service, listings *listing.Service, intake *listingintake.Service, search *marketplacesearch.Service, media *media.Service, listingReviews *moderation.Service, offers *negotiation.Service, notifications *notification.Service, orders *order.Service, payments *paymenttracking.Service, transactionReviews *review.Service, log *slog.Logger, cfg config.Config) *Server {
+	return &Server{accounts: accounts, listings: listings, intake: intake, search: search, media: media, reviews: listingReviews, offers: offers, notifications: notifications, orders: orders, payments: payments, transactionReviews: transactionReviews, log: log, cfg: cfg}
 }
 
 func (s *Server) Routes() http.Handler {
@@ -47,7 +63,7 @@ func (s *Server) Routes() http.Handler {
 	// away from useless. See resolveClientIP.
 	r.Use(s.resolveClientIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(15 * time.Second))
+	r.Use(s.withRequestTimeout)
 	r.Use(s.allowWebOrigin)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -64,7 +80,11 @@ func (s *Server) Routes() http.Handler {
 		r.Get("/storefronts/{slug}/availability", s.checkStorefrontSlug)
 		r.Get("/cities", s.listCities)
 		r.Get("/listing-categories", s.listListingCategories)
+		r.Get("/listings", s.listPublicListings)
+		r.Post("/listing-search/interpretations", s.interpretMarketplaceSearch)
 		r.Get("/listings/{listingID}", s.fetchPublicListing)
+		r.Get("/sellers/{handle}", s.fetchPublicSeller)
+		r.Post("/payment-provider/demo/confirm", s.confirmDemoPayment)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireSession)
@@ -72,15 +92,77 @@ func (s *Server) Routes() http.Handler {
 			r.Patch("/me", s.completeProfile)
 			r.Post("/me/seller", s.startSelling)
 			r.Post("/media", s.uploadListingImage)
+			r.Post("/me/listing-intake/sessions", s.createListingIntakeSession)
+			r.Get("/me/listing-intake/sessions/{sessionID}", s.fetchListingIntakeSession)
+			r.Post("/me/listing-intake/sessions/{sessionID}/turns", s.createListingIntakeTurn)
 			r.Get("/me/listings", s.listOwnedListings)
 			r.Post("/me/listings", s.createListing)
 			r.Get("/me/listings/{listingID}", s.fetchOwnedListing)
 			r.Patch("/me/listings/{listingID}", s.updateOwnedListing)
 			r.Post("/me/listings/{listingID}/actions", s.actOnListing)
+			r.Post("/me/negotiations", s.createNegotiation)
+			r.Get("/me/negotiations", s.listBuyerNegotiations)
+			r.Get("/me/negotiations/{negotiationID}", s.fetchBuyerNegotiation)
+			r.Post("/me/negotiations/{negotiationID}/actions", s.actOnBuyerNegotiation)
+			r.Get("/me/seller/negotiations", s.listSellerNegotiations)
+			r.Get("/me/seller/negotiations/{negotiationID}", s.fetchSellerNegotiation)
+			r.Post("/me/seller/negotiations/{negotiationID}/actions", s.actOnSellerNegotiation)
+			r.Get("/me/notifications", s.listNotifications)
+			r.Get("/me/notifications/unread-count", s.unreadNotificationCount)
+			r.Get("/me/notifications/stream", s.streamNotifications)
+			r.Post("/me/notifications/read-all", s.markAllNotificationsRead)
+			r.Post("/me/notifications/{notificationID}/read", s.markNotificationRead)
+			r.Post("/me/orders", s.createOrder)
+			r.Get("/me/checkout/cod-option", s.fetchCODOption)
+			r.Get("/me/orders", s.listBuyerOrders)
+			r.Get("/me/orders/{orderID}", s.fetchOrder)
+			r.Post("/me/orders/{orderID}", s.actOnBuyerOrder)
+			r.Post("/me/orders/{orderID}/review", s.submitOrderReview)
+			r.Get("/me/seller/orders", s.listSellerOrders)
+			r.Get("/me/seller/orders/{orderID}", s.fetchSellerOrder)
+			r.Post("/me/seller/orders/{orderID}", s.actOnSellerOrder)
+			r.Get("/me/seller/payments", s.fetchSellerPayments)
+			r.Post("/me/seller/payouts", s.requestSellerPayout)
+			r.Get("/maintenance/orders", s.listMaintenanceOrders)
+			r.Get("/maintenance/orders/{orderID}", s.fetchMaintenanceOrder)
+			r.Post("/maintenance/orders/{orderID}", s.actOnMaintenanceOrder)
+			r.Get("/maintenance/payments", s.listMaintenancePayments)
+			r.Post("/maintenance/payouts/{payoutID}", s.decideMaintenancePayout)
+			r.Post("/maintenance/refunds/{refundID}", s.decideMaintenanceRefund)
+			r.Get("/maintenance/reviews", s.listMaintenanceReviews)
+			r.Post("/maintenance/reviews/{reviewID}", s.moderateReview)
+			r.Get("/moderation/listings", s.listPendingModerationListings)
+			r.Get("/moderation/listings/{listingID}", s.fetchPendingModerationListing)
+			r.Post("/moderation/listings/{listingID}/actions", s.decidePendingModerationListing)
 		})
 	})
 
 	return r
+}
+
+func (s *Server) withRequestTimeout(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/me/notifications/stream" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		middleware.Timeout(requestTimeout(r.Method, r.URL.Path, s.cfg.AITimeout))(next).ServeHTTP(w, r)
+	})
+}
+
+func requestTimeout(method, path string, aiTimeout time.Duration) time.Duration {
+	const defaultTimeout = 15 * time.Second
+	isListingIntake := strings.HasPrefix(path, "/v1/me/listing-intake/sessions/") && strings.HasSuffix(path, "/turns")
+	isMarketplaceSearch := path == "/v1/listing-search/interpretations"
+	if method != http.MethodPost || (!isListingIntake && !isMarketplaceSearch) {
+		return defaultTimeout
+	}
+	if aiTimeout <= 0 {
+		return defaultTimeout
+	}
+	// Extraction owns its own deadline. The HTTP boundary leaves a small window
+	// after it for the durable turn result or degraded fallback to be committed.
+	return aiTimeout + 5*time.Second
 }
 
 // --- authentication -----------------------------------------------------------

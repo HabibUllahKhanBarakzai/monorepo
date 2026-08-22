@@ -13,6 +13,7 @@ export interface ListingFormSnapshot {
 	readonly condition: string;
 	readonly priceRupees: string;
 	readonly city: string;
+	readonly codEnabled: boolean;
 	readonly photos: readonly { readonly id: string; readonly url: string }[];
 	readonly attributes: Readonly<Record<string, string>>;
 	readonly hasVariants: boolean;

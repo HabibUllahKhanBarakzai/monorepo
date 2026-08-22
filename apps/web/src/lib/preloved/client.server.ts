@@ -15,15 +15,37 @@ import type {
 	Authentication,
 	Availability,
 	City,
+	CODOption,
 	Listing,
 	ListingCategory,
 	ListingDraft,
+	ListingIntakeSession,
+	ListingIntakeTurn,
+	ListingIntakeTurnDraft,
 	ListingSummary,
+	PublicListing,
+	PublicListingSummary,
 	MediaAsset,
+	MarketplaceSearchResult,
+	Negotiation,
+	NegotiationAction,
+	NegotiationStart,
+	Notification,
+	NotificationCollection,
+	NotificationCount,
+	Order,
+	OrderAction,
+	OrderDraft,
+	DemoPaymentConfirmation,
 	OtpChallenge,
 	ProfileCompletion,
 	SelfUser,
 	SellerRegistration,
+	SellerPaymentSummary,
+	SellerPayout,
+	Review,
+	ReviewDraft,
+	PublicSellerProfile,
 } from "./types";
 
 /**
@@ -45,6 +67,8 @@ export const SESSION_COOKIE = "preloved_session";
  * reload.
  */
 const TIMEOUT_MS = 8_000;
+const LISTING_INTAKE_TIMEOUT_MS = process.env.NODE_ENV === "production" ? 12_000 : 35_000;
+const MARKETPLACE_SEARCH_TIMEOUT_MS = 12_000;
 
 interface RequestOptions {
 	readonly method: "GET" | "POST" | "PATCH" | "DELETE";
@@ -67,6 +91,8 @@ interface RequestOptions {
 	 * only believes the header from peers listed in its TRUSTED_PROXIES.
 	 */
 	readonly clientIP?: string | null;
+	/** Override only for an operation with its own server-side deadline. */
+	readonly timeoutMs?: number;
 }
 
 interface RawResponse<T> {
@@ -116,14 +142,15 @@ async function attemptOnce<T>(options: RequestOptions): Promise<Result<RawRespon
 			method: options.method,
 			headers,
 			body: options.body === undefined ? undefined : JSON.stringify(options.body),
-			signal: AbortSignal.timeout(TIMEOUT_MS),
+			signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
 			// Signup is never cached. Nothing here is idempotent enough to be, and
 			// a cached availability answer is worse than none.
 			cache: "no-store",
 		});
 	} catch (cause) {
+		const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
 		const timedOut = cause instanceof Error && cause.name === "TimeoutError";
-		return networkError(timedOut ? `Timed out after ${TIMEOUT_MS}ms` : "Could not reach the API", cause);
+		return networkError(timedOut ? `Timed out after ${timeoutMs}ms` : "Could not reach the API", cause);
 	}
 
 	// getSetCookie keeps multiple Set-Cookie headers separate; joining and
@@ -312,6 +339,375 @@ export async function listListingCategories(): Promise<Result<readonly ListingCa
 		retryable: true,
 	});
 	return result.ok ? success(result.data.body.categories) : result;
+}
+
+export interface PublicListingFilters {
+	readonly q?: string;
+	readonly category?: string;
+	readonly city?: string;
+	readonly condition?: string;
+	readonly minPrice?: number;
+	readonly maxPrice?: number;
+}
+
+/** Buyer-visible catalogue. The API applies status and privacy boundaries. */
+export async function listPublicListings(
+	filters: PublicListingFilters = {},
+): Promise<Result<readonly PublicListingSummary[]>> {
+	const query = new URLSearchParams();
+	if (filters.q) query.set("q", filters.q);
+	if (filters.category) query.set("category", filters.category);
+	if (filters.city) query.set("city", filters.city);
+	if (filters.condition) query.set("condition", filters.condition);
+	if (filters.minPrice !== undefined) query.set("min_price", String(filters.minPrice));
+	if (filters.maxPrice !== undefined) query.set("max_price", String(filters.maxPrice));
+	const suffix = query.size > 0 ? `?${query.toString()}` : "";
+	const result = await execute<{ listings: readonly PublicListingSummary[] }>({
+		method: "GET",
+		path: `/v1/listings${suffix}`,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body.listings) : result;
+}
+
+export async function fetchPublicListing(id: string): Promise<Result<PublicListing>> {
+	const result = await execute<PublicListing>({
+		method: "GET",
+		path: `/v1/listings/${encodeURIComponent(id)}`,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function createNegotiation(
+	sessionToken: string,
+	input: NegotiationStart,
+): Promise<Result<Negotiation>> {
+	const result = await execute<Negotiation>({
+		method: "POST",
+		path: "/v1/me/negotiations",
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function listBuyerNegotiations(sessionToken: string): Promise<Result<readonly Negotiation[]>> {
+	const result = await execute<{ negotiations: readonly Negotiation[] }>({
+		method: "GET",
+		path: "/v1/me/negotiations",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body.negotiations) : result;
+}
+
+export async function fetchBuyerNegotiation(sessionToken: string, id: string): Promise<Result<Negotiation>> {
+	const result = await execute<Negotiation>({
+		method: "GET",
+		path: `/v1/me/negotiations/${encodeURIComponent(id)}`,
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function actOnBuyerNegotiation(
+	sessionToken: string,
+	id: string,
+	input: NegotiationAction,
+): Promise<Result<Negotiation>> {
+	const result = await execute<Negotiation>({
+		method: "POST",
+		path: `/v1/me/negotiations/${encodeURIComponent(id)}/actions`,
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function listSellerNegotiations(sessionToken: string): Promise<Result<readonly Negotiation[]>> {
+	const result = await execute<{ negotiations: readonly Negotiation[] }>({
+		method: "GET",
+		path: "/v1/me/seller/negotiations",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body.negotiations) : result;
+}
+
+export async function fetchSellerNegotiation(sessionToken: string, id: string): Promise<Result<Negotiation>> {
+	const result = await execute<Negotiation>({
+		method: "GET",
+		path: `/v1/me/seller/negotiations/${encodeURIComponent(id)}`,
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function actOnSellerNegotiation(
+	sessionToken: string,
+	id: string,
+	input: NegotiationAction,
+): Promise<Result<Negotiation>> {
+	const result = await execute<Negotiation>({
+		method: "POST",
+		path: `/v1/me/seller/negotiations/${encodeURIComponent(id)}/actions`,
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function listNotifications(sessionToken: string): Promise<Result<NotificationCollection>> {
+	const result = await execute<NotificationCollection>({
+		method: "GET",
+		path: "/v1/me/notifications",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function fetchUnreadNotificationCount(sessionToken: string): Promise<Result<number>> {
+	const result = await execute<NotificationCount>({
+		method: "GET",
+		path: "/v1/me/notifications/unread-count",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body.unread_count) : result;
+}
+
+export async function markNotificationRead(sessionToken: string, id: string): Promise<Result<Notification>> {
+	const result = await execute<Notification>({
+		method: "POST",
+		path: `/v1/me/notifications/${encodeURIComponent(id)}/read`,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function markAllNotificationsRead(sessionToken: string): Promise<Result<void>> {
+	const result = await execute<void>({
+		method: "POST",
+		path: "/v1/me/notifications/read-all",
+		sessionToken,
+	});
+	return result.ok ? success(undefined) : result;
+}
+
+/** Reserve inventory and create one hosted payment-provider session. Never retried; the idempotency key handles a deliberate repeat. */
+export async function createOrder(sessionToken: string, input: OrderDraft): Promise<Result<Order>> {
+	const result = await execute<Order>({
+		method: "POST",
+		path: "/v1/me/orders",
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function fetchCODOption(
+	sessionToken: string,
+	listingId: string,
+	acceptedOfferId?: string,
+): Promise<Result<CODOption>> {
+	const query = new URLSearchParams({ listing_id: listingId });
+	if (acceptedOfferId) query.set("accepted_offer_id", acceptedOfferId);
+	const result = await execute<CODOption>({
+		method: "GET",
+		path: `/v1/me/checkout/cod-option?${query.toString()}`,
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+/** Read provider-confirmed order state after returning from hosted payment. */
+export async function fetchOrder(sessionToken: string, id: string): Promise<Result<Order>> {
+	const result = await execute<Order>({
+		method: "GET",
+		path: `/v1/me/orders/${encodeURIComponent(id)}`,
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function listBuyerOrders(sessionToken: string): Promise<Result<readonly Order[]>> {
+	const result = await execute<{ orders: readonly Order[] }>({
+		method: "GET",
+		path: "/v1/me/orders",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body.orders) : result;
+}
+
+export async function actOnBuyerOrder(
+	sessionToken: string,
+	id: string,
+	input: OrderAction,
+): Promise<Result<Order>> {
+	const result = await execute<Order>({
+		method: "POST",
+		path: `/v1/me/orders/${encodeURIComponent(id)}`,
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function listSellerOrders(sessionToken: string): Promise<Result<readonly Order[]>> {
+	const result = await execute<{ orders: readonly Order[] }>({
+		method: "GET",
+		path: "/v1/me/seller/orders",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body.orders) : result;
+}
+
+export async function fetchSellerOrder(sessionToken: string, id: string): Promise<Result<Order>> {
+	const result = await execute<Order>({
+		method: "GET",
+		path: `/v1/me/seller/orders/${encodeURIComponent(id)}`,
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function actOnSellerOrder(
+	sessionToken: string,
+	id: string,
+	input: OrderAction,
+): Promise<Result<Order>> {
+	const result = await execute<Order>({
+		method: "POST",
+		path: `/v1/me/seller/orders/${encodeURIComponent(id)}`,
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function submitOrderReview(
+	sessionToken: string,
+	orderId: string,
+	input: ReviewDraft,
+): Promise<Result<Review>> {
+	const result = await execute<Review>({
+		method: "POST",
+		path: `/v1/me/orders/${encodeURIComponent(orderId)}/review`,
+		body: input,
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function fetchPublicSeller(handle: string): Promise<Result<PublicSellerProfile>> {
+	const result = await execute<PublicSellerProfile>({
+		method: "GET",
+		path: `/v1/sellers/${encodeURIComponent(handle)}`,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function fetchSellerPayments(sessionToken: string): Promise<Result<SellerPaymentSummary>> {
+	const result = await execute<SellerPaymentSummary>({
+		method: "GET",
+		path: "/v1/me/seller/payments",
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+export async function requestSellerPayout(
+	sessionToken: string,
+	amountPaisa: number,
+): Promise<Result<SellerPayout>> {
+	const result = await execute<SellerPayout>({
+		method: "POST",
+		path: "/v1/me/seller/payouts",
+		body: { amount_paisa: amountPaisa },
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+/** Development-only stand-in for the contracted provider's signed webhook. */
+export async function confirmDemoPayment(input: DemoPaymentConfirmation): Promise<Result<Order>> {
+	const result = await execute<Order>({
+		method: "POST",
+		path: "/v1/payment-provider/demo/confirm",
+		body: input,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+/** Interpret a buyer's English, Urdu, or Roman Urdu request into visible catalogue filters. */
+export async function interpretMarketplaceSearch(input: {
+	readonly query: string;
+	readonly condition?: string;
+}): Promise<Result<MarketplaceSearchResult>> {
+	const result = await execute<MarketplaceSearchResult>({
+		method: "POST",
+		path: "/v1/listing-search/interpretations",
+		body: input,
+		timeoutMs: MARKETPLACE_SEARCH_TIMEOUT_MS,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+/** Start one Go-owned conversation after the seller has selected a category. */
+export async function createListingIntakeSession(
+	sessionToken: string,
+	categoryId: string,
+): Promise<Result<ListingIntakeSession>> {
+	const result = await execute<ListingIntakeSession>({
+		method: "POST",
+		path: "/v1/me/listing-intake/sessions",
+		body: { category_id: categoryId },
+		sessionToken,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+/** Resume one seller-owned conversation, including its persisted message history. */
+export async function fetchListingIntakeSession(
+	sessionToken: string,
+	sessionId: string,
+): Promise<Result<ListingIntakeSession>> {
+	const result = await execute<ListingIntakeSession>({
+		method: "GET",
+		path: `/v1/me/listing-intake/sessions/${encodeURIComponent(sessionId)}`,
+		sessionToken,
+		retryable: true,
+	});
+	return result.ok ? success(result.data.body) : result;
+}
+
+/** Process one idempotent listing message; the Go API owns provider fallback. */
+export async function createListingIntakeTurn(
+	sessionToken: string,
+	sessionId: string,
+	input: ListingIntakeTurnDraft,
+): Promise<Result<ListingIntakeTurn>> {
+	const result = await execute<ListingIntakeTurn>({
+		method: "POST",
+		path: `/v1/me/listing-intake/sessions/${encodeURIComponent(sessionId)}/turns`,
+		body: input,
+		sessionToken,
+		// Hosted extraction stops at 10s; local Ollama gets 30s. In both cases the
+		// BFF leaves enough time for the API to persist success or degradation.
+		timeoutMs: LISTING_INTAKE_TIMEOUT_MS,
+	});
+	return result.ok ? success(result.data.body) : result;
 }
 
 export async function listOwnedListings(sessionToken: string): Promise<Result<readonly ListingSummary[]>> {

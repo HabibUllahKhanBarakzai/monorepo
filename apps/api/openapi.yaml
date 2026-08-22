@@ -24,8 +24,22 @@ tags:
     description: The seller capability (Stage 2b and 2c)
   - name: listings
     description: Seller listing inventory and lifecycle
+  - name: listing-intake
+    description: Model-assisted, resumable listing conversations
   - name: media
     description: Provider-neutral listing media
+  - name: moderation
+    description: Staff-only listing review queue and decisions
+  - name: checkout
+    description: Durable buyer orders and hosted payment-provider handoff
+  - name: negotiations
+    description: Buyer and seller price proposals with accepted-price checkout authority
+  - name: notifications
+    description: Durable in-app notifications with an SSE live-update stream
+  - name: orders
+    description: Buyer inspection and seller fulfilment
+  - name: maintenance
+    description: Staff-only order operations and dispute resolution
 
 paths:
   /v1/auth/otp/request:
@@ -307,6 +321,83 @@ paths:
         "422":
           $ref: "#/components/responses/Invalid"
 
+  /v1/me/listing-intake/sessions:
+    post:
+      tags: [listing-intake]
+      operationId: createListingIntakeSession
+      summary: Start a category-scoped listing conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category_id]
+              properties:
+                category_id: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Durable listing conversation created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingIntakeSession"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/me/listing-intake/sessions/{sessionID}:
+    parameters:
+      - name: sessionID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [listing-intake]
+      operationId: fetchListingIntakeSession
+      summary: Resume a listing conversation from canonical Go state
+      responses:
+        "200":
+          description: Current conversation state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingIntakeSession"
+        "404":
+          description: Missing or owned by another seller.
+
+  /v1/me/listing-intake/sessions/{sessionID}/turns:
+    parameters:
+      - name: sessionID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [listing-intake]
+      operationId: createListingIntakeTurn
+      summary: Extract and persist one ordered seller turn
+      description: |
+        The pair `(sessionID, turn_seq)` is idempotent. Repeating a completed
+        turn returns its stored result without another model call. Provider
+        failures return a successful degraded result so the web app can keep
+        the manual listing form available.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListingIntakeTurnDraft"
+      responses:
+        "200":
+          description: Persisted turn result or degraded manual-form fallback.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingIntakeTurn"
+        "409":
+          description: Turn ordering conflict or the same turn is still processing.
+        "422":
+          $ref: "#/components/responses/Invalid"
+
   /v1/me/listings:
     get:
       tags: [listings]
@@ -416,6 +507,611 @@ paths:
               schema:
                 $ref: "#/components/schemas/Listing"
 
+  /v1/me/orders:
+    get:
+      tags: [orders]
+      operationId: listBuyerOrders
+      responses:
+        "200":
+          description: The signed-in buyer's purchases.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCollection"
+    post:
+      tags: [checkout]
+      operationId: createOrder
+      summary: Reserve one item and create a hosted payment session
+      description: |
+        The idempotency key is scoped to the buyer. Repeating it returns the same
+        order and provider redirect rather than reserving inventory twice. No
+        card or wallet credential is accepted by this endpoint.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderDraft"
+      responses:
+        "201":
+          description: Inventory reserved and provider redirect prepared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "409":
+          description: Listing is unavailable or belongs to the buyer.
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "503":
+          description: Hosted payment provider could not create a session; inventory was released.
+
+  /v1/me/checkout/cod-option:
+    get:
+      tags: [checkout]
+      operationId: fetchCODOption
+      summary: Check whether the signed-in buyer can use COD for a listing
+      parameters:
+        - { name: listing_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: accepted_offer_id, in: query, schema: { type: string, format: uuid }, description: Optional accepted proposal whose lower price is revalidated by the API. }
+      responses:
+        "200":
+          description: COD eligibility, limits, advance shipping charge, and amount due at delivery.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CODOption" }
+        "404": { description: Listing is unavailable. }
+
+  /v1/me/negotiations:
+    get:
+      tags: [negotiations]
+      operationId: listBuyerNegotiations
+      summary: List the signed-in buyer's offer conversations
+      responses:
+        "200":
+          description: Buyer-owned negotiations, newest activity first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NegotiationCollection" }
+    post:
+      tags: [negotiations]
+      operationId: createNegotiation
+      summary: Make a lower-than-list-price offer on an available item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NegotiationStart" }
+      responses:
+        "201":
+          description: Offer conversation created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Negotiation" }
+        "409":
+          description: Listing unavailable, owned by the buyer, or already has an active conversation.
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/me/negotiations/{negotiationID}:
+    parameters:
+      - { name: negotiationID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [negotiations]
+      operationId: fetchBuyerNegotiation
+      responses:
+        "200":
+          description: Buyer-owned negotiation with immutable proposal history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Negotiation" }
+        "404": { description: Missing or belongs to another buyer. }
+
+  /v1/me/negotiations/{negotiationID}/actions:
+    parameters:
+      - { name: negotiationID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [negotiations]
+      operationId: actOnBuyerNegotiation
+      summary: Accept, reject, counter, or withdraw the current proposal as buyer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NegotiationAction" }
+      responses:
+        "200":
+          description: Negotiation updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Negotiation" }
+        "409": { description: Proposal changed, expired, or action is unavailable. }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/me/seller/negotiations:
+    get:
+      tags: [negotiations]
+      operationId: listSellerNegotiations
+      summary: List offer conversations for the signed-in seller's items
+      responses:
+        "200":
+          description: Seller-owned negotiation queue.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NegotiationCollection" }
+
+  /v1/me/seller/negotiations/{negotiationID}:
+    parameters:
+      - { name: negotiationID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [negotiations]
+      operationId: fetchSellerNegotiation
+      responses:
+        "200":
+          description: Seller-owned negotiation with immutable proposal history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Negotiation" }
+        "404": { description: Missing or belongs to another seller. }
+
+  /v1/me/seller/negotiations/{negotiationID}/actions:
+    parameters:
+      - { name: negotiationID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [negotiations]
+      operationId: actOnSellerNegotiation
+      summary: Accept, reject, counter, or withdraw the current proposal as seller
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NegotiationAction" }
+      responses:
+        "200":
+          description: Negotiation updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Negotiation" }
+        "409": { description: Proposal changed, expired, or action is unavailable. }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/me/notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      responses:
+        "200":
+          description: Latest durable notifications and current unread count.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationCollection" }
+
+  /v1/me/notifications/unread-count:
+    get:
+      tags: [notifications]
+      operationId: unreadNotificationCount
+      responses:
+        "200":
+          description: Current unread notification count.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationCount" }
+
+  /v1/me/notifications/stream:
+    get:
+      tags: [notifications]
+      operationId: streamNotifications
+      summary: Stream notification and unread-count updates over SSE
+      responses:
+        "200":
+          description: A reconnecting text/event-stream containing sync and notification events.
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /v1/me/notifications/{notificationID}/read:
+    parameters:
+      - { name: notificationID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [notifications]
+      operationId: markNotificationRead
+      responses:
+        "200":
+          description: Notification marked read.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notification" }
+        "404": { description: Notification not found or owned by another account. }
+
+  /v1/me/notifications/read-all:
+    post:
+      tags: [notifications]
+      operationId: markAllNotificationsRead
+      responses:
+        "204": { description: All notifications marked read. }
+
+  /v1/me/orders/{orderID}:
+    parameters:
+      - name: orderID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [checkout]
+      operationId: fetchOrder
+      summary: Fetch one buyer-owned order and its provider-confirmed status
+      responses:
+        "200":
+          description: Buyer order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          description: Missing or belongs to another buyer.
+    post:
+      tags: [orders]
+      operationId: actOnBuyerOrder
+      summary: Accept delivery, open a protected dispute, or withdraw one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderAction" }
+      responses:
+        "200":
+          description: Updated buyer order.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+
+  /v1/me/orders/{orderID}/review:
+    parameters:
+      - { name: orderID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [reviews]
+      operationId: submitOrderReview
+      summary: Review a seller after a completed order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewDraft" }
+      responses:
+        "201":
+          description: Verified transaction review published.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+        "409": { description: Order is incomplete or already reviewed. }
+
+  /v1/me/seller/orders:
+    get:
+      tags: [orders]
+      operationId: listSellerOrders
+      responses:
+        "200":
+          description: Sales owned by the signed-in seller. Buyer address and delivery code are omitted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrderCollection" }
+
+  /v1/me/seller/orders/{orderID}:
+    parameters:
+      - { name: orderID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [orders]
+      operationId: fetchSellerOrder
+      responses:
+        "200":
+          description: Seller-owned sale without buyer private delivery data.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+    post:
+      tags: [orders]
+      operationId: actOnSellerOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderAction" }
+      responses:
+        "200":
+          description: Fulfilment plan or self-ship dispatch saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+
+  /v1/me/seller/payments:
+    get:
+      tags: [payments]
+      operationId: fetchSellerPayments
+      responses:
+        "200":
+          description: Held and available earnings with manual payout history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SellerPaymentSummary" }
+
+  /v1/me/seller/payouts:
+    post:
+      tags: [payments]
+      operationId: requestSellerPayout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PayoutRequest" }
+      responses:
+        "201":
+          description: Manual payout requested and available funds reserved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SellerPayout" }
+        "409": { description: Amount exceeds available earnings. }
+  /v1/maintenance/orders:
+    get:
+      tags: [maintenance]
+      operationId: listMaintenanceOrders
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/OrderStatus" } }
+      responses:
+        "200":
+          description: Staff operations queue, with disputes first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrderCollection" }
+        "403": { description: Operations access required. }
+
+  /v1/maintenance/orders/{orderID}:
+    parameters:
+      - { name: orderID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [maintenance]
+      operationId: fetchMaintenanceOrder
+      responses:
+        "200":
+          description: Complete operational order record.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+    post:
+      tags: [maintenance]
+      operationId: actOnMaintenanceOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderAction" }
+      responses:
+        "200":
+          description: Courier state or dispute resolution applied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+
+  /v1/maintenance/payments:
+    get:
+      tags: [maintenance, payments]
+      operationId: listMaintenancePayments
+      responses:
+        "200":
+          description: Manual seller payout and buyer refund queues.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManualPaymentQueues" }
+
+  /v1/maintenance/payouts/{payoutID}:
+    parameters:
+      - { name: payoutID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [maintenance, payments]
+      operationId: decideMaintenancePayout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ManualPaymentDecision" }
+      responses:
+        "200":
+          description: Payout marked paid or failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SellerPayout" }
+
+  /v1/maintenance/refunds/{refundID}:
+    parameters:
+      - { name: refundID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [maintenance, payments]
+      operationId: decideMaintenanceRefund
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ManualPaymentDecision" }
+      responses:
+        "200":
+          description: Refund marked paid or failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BuyerRefund" }
+
+  /v1/maintenance/reviews:
+    get:
+      tags: [maintenance, reviews]
+      operationId: listMaintenanceReviews
+      responses:
+        "200":
+          description: Transaction review moderation queue.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReviewCollection" }
+
+  /v1/maintenance/reviews/{reviewID}:
+    parameters:
+      - { name: reviewID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [maintenance, reviews]
+      operationId: moderateReview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewModerationDecision" }
+      responses:
+        "200":
+          description: Review visibility updated with an audit reason.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+  /v1/payment-provider/demo/confirm:
+    post:
+      tags: [checkout]
+      operationId: confirmDemoPayment
+      summary: Simulate the hosted provider callback in local development
+      description: Refused outside development. A contracted provider replaces this with its signed webhook adapter.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoPaymentConfirmation"
+      responses:
+        "200":
+          description: Payment confirmed and reserved inventory captured.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "403":
+          description: Invalid provider token.
+        "404":
+          description: Demo provider is disabled.
+
+  /v1/moderation/listings:
+    get:
+      tags: [moderation]
+      operationId: listPendingModerationListings
+      summary: List the oldest pending listing reviews first
+      responses:
+        "200":
+          description: Staff review queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [listings]
+                properties:
+                  listings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ModerationListingSummary"
+        "403":
+          description: The signed-in account is not staff.
+
+  /v1/moderation/listings/{listingID}:
+    parameters:
+      - name: listingID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [moderation]
+      operationId: fetchPendingModerationListing
+      responses:
+        "200":
+          description: One pending listing and its seller context.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModerationListingReview"
+        "403":
+          description: The signed-in account is not staff.
+        "404":
+          description: Missing or no longer pending.
+
+  /v1/moderation/listings/{listingID}/actions:
+    parameters:
+      - name: listingID
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [moderation]
+      operationId: decidePendingModerationListing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationDecision"
+      responses:
+        "200":
+          description: The reviewed listing in its new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+        "403":
+          description: The signed-in account is not staff.
+        "409":
+          description: Another reviewer already decided this listing.
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/listings:
+    get:
+      tags: [listings]
+      operationId: listPublicListings
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: city, in: query, schema: { type: string } }
+        - name: condition
+          in: query
+          schema: { type: string, enum: [new_with_tags, like_new, good, fair] }
+        - { name: min_price, in: query, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: max_price, in: query, schema: { type: integer, format: int64, minimum: 0 } }
+      responses:
+        "200":
+          description: Published listings matching the requested catalogue filters.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [listings]
+                properties:
+                  listings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PublicListingSummary"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /v1/listing-search/interpretations:
+    post:
+      tags: [listings]
+      operationId: interpretMarketplaceSearch
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketplaceSearchDraft"
+      responses:
+        "200":
+          description: An inspectable AI interpretation and its matching published listings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketplaceSearchResult"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
   /v1/listings/{listingID}:
     get:
       tags: [listings]
@@ -434,9 +1130,24 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Listing"
+                $ref: "#/components/schemas/PublicListing"
         "404":
           description: Missing or not buyer-visible.
+
+  /v1/sellers/{handle}:
+    get:
+      tags: [reviews, seller]
+      operationId: fetchPublicSeller
+      security: []
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Public seller identity, verified sales, rating histogram, and published reviews.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicSellerProfile" }
+        "404": { description: Seller not found. }
 
 components:
   securitySchemes:
@@ -583,14 +1294,18 @@ components:
 
     ListingAttributeDefinition:
       type: object
-      required: [key, label_en, label_ur, value_kind, scope, required]
+      required: [key, label_en, label_ur, question, value_kind, allowed_values, scope, required]
       properties:
         key: { type: string }
         label_en: { type: string }
         label_ur: { type: string }
+        question: { type: string }
         value_kind:
           type: string
           enum: [text, integer, decimal, boolean, text_list]
+        allowed_values:
+          type: array
+          items: { type: string }
         unit: { type: [string, "null"] }
         scope:
           type: string
@@ -619,9 +1334,129 @@ components:
         content_type: { type: string }
         byte_size: { type: integer, format: int64 }
 
+    ListingIntakeEvidence:
+      type: object
+      required: [kind, source_id, excerpt]
+      properties:
+        kind:
+          type: string
+          enum: [explicit_text, explicit_choice, image_observation, model_interpretation, inferred]
+        source_id: { type: string, format: uuid }
+        excerpt: { type: [string, "null"], maxLength: 300 }
+
+    ListingIntakeFieldState:
+      type: object
+      required: [value, status, evidence, confidence, review_required, skipped]
+      properties:
+        value: {}
+        status: { type: string, enum: [proposed, confirmed] }
+        evidence:
+          $ref: "#/components/schemas/ListingIntakeEvidence"
+        confidence: { type: string, enum: [high, medium, low] }
+        review_required: { type: boolean }
+        skipped:
+          type: boolean
+          description: The seller explicitly chose not to provide this field during intake.
+
+    ListingIntakeFields:
+      type: object
+      additionalProperties:
+        $ref: "#/components/schemas/ListingIntakeFieldState"
+
+    ListingIntakeQuestion:
+      type: object
+      required: [field, text]
+      properties:
+        field: { type: string }
+        text: { type: string }
+
+    ListingIntakePatch:
+      type: object
+      required: [field, value, evidence, confidence, review_required]
+      properties:
+        field: { type: string }
+        value: {}
+        evidence:
+          $ref: "#/components/schemas/ListingIntakeEvidence"
+        confidence: { type: string, enum: [high, medium, low] }
+        review_required: { type: boolean }
+
+    ListingIntakeSession:
+      type: object
+      required: [id, category_id, fields, state_version, next_turn_seq, status, next_question, history, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        category_id: { type: string, format: uuid }
+        fields:
+          $ref: "#/components/schemas/ListingIntakeFields"
+        state_version: { type: integer, minimum: 0 }
+        next_turn_seq: { type: integer, minimum: 1 }
+        status: { type: string, enum: [active, ready] }
+        next_question:
+          oneOf:
+            - $ref: "#/components/schemas/ListingIntakeQuestion"
+            - type: "null"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingIntakeHistoryEntry"
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ListingIntakeHistoryEntry:
+      type: object
+      required: [message_id, seller_text, next_question, ready_for_review]
+      properties:
+        message_id: { type: string, format: uuid }
+        seller_text: { type: [string, "null"] }
+        next_question:
+          oneOf:
+            - $ref: "#/components/schemas/ListingIntakeQuestion"
+            - type: "null"
+        ready_for_review: { type: boolean }
+
+    ListingIntakeTurnDraft:
+      type: object
+      required: [turn_seq, message_id, text, media_ids, confirm_fields]
+      properties:
+        turn_seq: { type: integer, minimum: 1 }
+        message_id: { type: string, format: uuid }
+        text: { type: [string, "null"], maxLength: 4000 }
+        media_ids:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        confirm_fields:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+
+    ListingIntakeTurn:
+      type: object
+      required: [session_id, turn_seq, next_turn_seq, state_version, fields, patches, next_question, ready_for_review, degraded, error_code]
+      properties:
+        session_id: { type: string, format: uuid }
+        turn_seq: { type: integer, minimum: 1 }
+        next_turn_seq: { type: integer, minimum: 1 }
+        state_version: { type: integer, minimum: 0 }
+        fields:
+          $ref: "#/components/schemas/ListingIntakeFields"
+        patches:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingIntakePatch"
+        next_question:
+          oneOf:
+            - $ref: "#/components/schemas/ListingIntakeQuestion"
+            - type: "null"
+        ready_for_review: { type: boolean }
+        degraded: { type: boolean }
+        error_code: { type: [string, "null"] }
+
     ListingDraft:
       type: object
-      required: [category_id, kind, inventory_mode, quantity, title, description, flaws, condition, price_paisa, city, media_ids, attributes]
+      required: [category_id, kind, inventory_mode, quantity, title, description, flaws, condition, price_pkr, city, cod_enabled, media_ids, attributes]
       properties:
         category_id: { type: string, format: uuid }
         kind: { type: string, enum: [single, bundle] }
@@ -632,8 +1467,11 @@ components:
         description: { type: string, minLength: 20, maxLength: 3000 }
         flaws: { type: string, maxLength: 1000 }
         condition: { type: string, enum: [new_with_tags, like_new, good, fair] }
-        price_paisa: { type: integer, format: int64 }
+        price_pkr: { type: integer, format: int64, minimum: 100, maximum: 10000000 }
         city: { type: string }
+        cod_enabled:
+          type: boolean
+          description: Whether this item may be purchased with cash on delivery when buyer and seller limits allow it.
         media_ids:
           type: array
           maxItems: 8
@@ -653,7 +1491,7 @@ components:
 
     ListingVariantDraft:
       type: object
-      required: [name, inventory_mode, quantity, price_paisa, attributes]
+      required: [name, inventory_mode, quantity, price_pkr, attributes]
       properties:
         id:
           type: string
@@ -663,14 +1501,474 @@ components:
         inventory_mode:
           $ref: "#/components/schemas/InventoryMode"
         quantity: { type: integer, minimum: 1, maximum: 10000 }
-        price_paisa: { type: integer, format: int64 }
+        price_pkr: { type: integer, format: int64, minimum: 100, maximum: 10000000 }
         attributes:
           type: object
           additionalProperties: true
 
+    PaymentMethod:
+      type: string
+      enum: [card, wallet, cod]
+
+    DeliveryMethod:
+      type: string
+      enum: [home_delivery, pickup_point]
+
+    OrderStatus:
+      type: string
+      enum: [pending_payment, paid, cod_confirmed, fulfilment_planned, in_transit, delivered, completed, disputed, refund_pending, refunded, returned, payment_failed, cancelled]
+
+    CODOption:
+      type: object
+      required: [eligible, reason, advance_paisa, amount_due_paisa, buyer_trust_ceiling_paisa, seller_ceiling_paisa]
+      properties:
+        eligible: { type: boolean }
+        reason: { type: string, enum: [eligible, prepaid_history_required, seller_disabled, listing_disabled, seller_ceiling_exceeded, buyer_ceiling_exceeded] }
+        advance_paisa: { type: integer, format: int64, minimum: 0 }
+        amount_due_paisa: { type: integer, format: int64, minimum: 0 }
+        buyer_trust_ceiling_paisa: { type: integer, format: int64, minimum: 0 }
+        seller_ceiling_paisa: { type: integer, format: int64, minimum: 0 }
+
+    OrderAddress:
+      type: object
+      required: [first_name, last_name, line, city, phone]
+      properties:
+        first_name: { type: string, maxLength: 200 }
+        last_name: { type: string, maxLength: 200 }
+        line: { type: string, maxLength: 200 }
+        city:
+          type: string
+          description: A `City.code`.
+        landmark: { type: string, maxLength: 200 }
+        phone:
+          type: string
+          description: Pakistani mobile number; normalized to E.164 by the API.
+
+    OrderDraft:
+      type: object
+      required: [listing_id, idempotency_key, payment_method, delivery_method, address]
+      properties:
+        listing_id: { type: string, format: uuid }
+        accepted_offer_id:
+          type: string
+          format: uuid
+          description: Optional opaque accepted proposal. The API revalidates buyer, listing, amount, state, and expiry.
+        idempotency_key: { type: string, format: uuid }
+        payment_method:
+          $ref: "#/components/schemas/PaymentMethod"
+        delivery_method:
+          $ref: "#/components/schemas/DeliveryMethod"
+        address:
+          $ref: "#/components/schemas/OrderAddress"
+
+    Order:
+      type: object
+      required:
+        - id
+        - listing_id
+        - variant_id
+        - negotiation_offer_id
+        - status
+        - item_title
+        - variant_name
+        - payment_method
+        - delivery_method
+        - item_price_paisa
+        - delivery_fee_paisa
+        - buyer_protection_paisa
+        - total_paisa
+        - provider
+        - payment_attempt_id
+        - paid_at
+        - payment_expires_at
+        - created_at
+        - updated_at
+        - fulfilment
+        - dispute
+        - refund
+        - review
+        - can_review
+        - cod
+        - events
+      properties:
+        id: { type: string, format: uuid }
+        listing_id: { type: string, format: uuid }
+        variant_id: { type: string, format: uuid }
+        negotiation_offer_id:
+          type: [string, "null"]
+          format: uuid
+          description: The accepted proposal claimed by checkout, when this order uses a negotiated price.
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        item_title: { type: string }
+        variant_name: { type: string }
+        payment_method:
+          $ref: "#/components/schemas/PaymentMethod"
+        delivery_method:
+          $ref: "#/components/schemas/DeliveryMethod"
+        item_price_paisa: { type: integer, format: int64 }
+        delivery_fee_paisa: { type: integer, format: int64 }
+        buyer_protection_paisa: { type: integer, format: int64 }
+        total_paisa: { type: integer, format: int64 }
+        address:
+          oneOf:
+            - $ref: "#/components/schemas/OrderAddress"
+            - type: "null"
+          description: Omitted from seller responses.
+        provider: { type: string }
+        payment_attempt_id: { type: string, format: uuid }
+        provider_redirect_url:
+          type: string
+          format: uri
+          description: Hosted provider URL. Absent until the provider session is ready.
+        paid_at: { type: [string, "null"], format: date-time }
+        payment_expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        fulfilment:
+          oneOf:
+            - $ref: "#/components/schemas/OrderFulfilment"
+            - type: "null"
+        dispute:
+          oneOf:
+            - $ref: "#/components/schemas/OrderDispute"
+            - type: "null"
+        refund:
+          oneOf:
+            - $ref: "#/components/schemas/BuyerRefund"
+            - type: "null"
+        review:
+          oneOf:
+            - $ref: "#/components/schemas/OrderReview"
+            - type: "null"
+        can_review: { type: boolean }
+        cod:
+          oneOf:
+            - $ref: "#/components/schemas/OrderCOD"
+            - type: "null"
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/OrderStatusEvent" }
+
+    OrderCollection:
+      type: object
+      required: [orders]
+      properties:
+        orders:
+          type: array
+          items: { $ref: "#/components/schemas/Order" }
+
+    OrderFulfilment:
+      type: object
+      required: [method, handover_reference, planned_at, dispatched_at, delivered_at, inspection_expires_at]
+      properties:
+        method: { type: string, enum: [dropoff, courier_pickup, self_ship] }
+        carrier: { type: string }
+        tracking_number: { type: string }
+        pickup_window: { type: string }
+        handover_reference: { type: string }
+        delivery_code: { type: string, pattern: "^[0-9]{4}$" }
+        planned_at: { type: string, format: date-time }
+        dispatched_at: { type: [string, "null"], format: date-time }
+        delivered_at: { type: [string, "null"], format: date-time }
+        inspection_expires_at: { type: [string, "null"], format: date-time }
+
+    OrderCOD:
+      type: object
+      required: [advance_paisa, amount_due_paisa, buyer_trust_ceiling_paisa, seller_ceiling_paisa, status, confirmed_at, collected_at, returned_at]
+      properties:
+        advance_paisa: { type: integer, format: int64, minimum: 1 }
+        amount_due_paisa: { type: integer, format: int64, minimum: 1 }
+        buyer_trust_ceiling_paisa: { type: integer, format: int64, minimum: 1 }
+        seller_ceiling_paisa: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [advance_pending, confirmed, collected, returned] }
+        collection_reference: { type: string }
+        confirmed_at: { type: [string, "null"], format: date-time }
+        collected_at: { type: [string, "null"], format: date-time }
+        returned_at: { type: [string, "null"], format: date-time }
+        return_reason: { type: string }
+
+    OrderDispute:
+      type: object
+      required: [id, reason, explanation, status, opened_at, resolved_at]
+      properties:
+        id: { type: string, format: uuid }
+        reason: { type: string, enum: [not_as_described, damaged, missing_pieces, authenticity_concern] }
+        explanation: { type: string }
+        status: { type: string, enum: [open, resolved_refund, resolved_release, withdrawn] }
+        resolution_note: { type: string }
+        opened_at: { type: string, format: date-time }
+        resolved_at: { type: [string, "null"], format: date-time }
+
+    SellerPayout:
+      type: object
+      required: [id, seller_user_id, amount_paisa, status, requested_at, processed_at]
+      properties:
+        id: { type: string, format: uuid }
+        seller_user_id: { type: string, format: uuid }
+        amount_paisa: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [requested, paid, failed, cancelled] }
+        manual_reference: { type: string }
+        note: { type: string }
+        requested_at: { type: string, format: date-time }
+        processed_at: { type: [string, "null"], format: date-time }
+
+    BuyerRefund:
+      type: object
+      required: [id, order_id, buyer_user_id, amount_paisa, status, requested_at, processed_at]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        buyer_user_id: { type: string, format: uuid }
+        amount_paisa: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [pending, completed, failed] }
+        manual_reference: { type: string }
+        note: { type: string }
+        requested_at: { type: string, format: date-time }
+        processed_at: { type: [string, "null"], format: date-time }
+
+    OrderReview:
+      type: object
+      required: [id, rating, anonymous, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string }
+        anonymous: { type: boolean }
+        status: { type: string, enum: [published, hidden] }
+        created_at: { type: string, format: date-time }
+
+    ReviewDraft:
+      type: object
+      required: [rating, comment, anonymous]
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, maxLength: 1000 }
+        anonymous: { type: boolean }
+
+    Review:
+      type: object
+      required: [id, order_id, rating, anonymous, status, created_at, moderated_at]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        reviewer_handle: { type: string }
+        seller_handle: { type: string }
+        item_title: { type: string }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string }
+        anonymous: { type: boolean }
+        status: { type: string, enum: [published, hidden] }
+        moderation_note: { type: string }
+        created_at: { type: string, format: date-time }
+        moderated_at: { type: [string, "null"], format: date-time }
+
+    ReviewCollection:
+      type: object
+      required: [reviews]
+      properties:
+        reviews:
+          type: array
+          items: { $ref: "#/components/schemas/Review" }
+
+    ReviewModerationDecision:
+      type: object
+      required: [action, note]
+      properties:
+        action: { type: string, enum: [hide, restore] }
+        note: { type: string, minLength: 5, maxLength: 500 }
+
+    SellerPaymentSummary:
+      type: object
+      required: [held_paisa, available_paisa, requested_paisa, paid_paisa, payouts]
+      properties:
+        held_paisa: { type: integer, format: int64, minimum: 0 }
+        available_paisa: { type: integer, format: int64, minimum: 0 }
+        requested_paisa: { type: integer, format: int64, minimum: 0 }
+        paid_paisa: { type: integer, format: int64, minimum: 0 }
+        payouts:
+          type: array
+          items: { $ref: "#/components/schemas/SellerPayout" }
+
+    PayoutRequest:
+      type: object
+      required: [amount_paisa]
+      properties:
+        amount_paisa: { type: integer, format: int64, minimum: 1 }
+
+    ManualPaymentDecision:
+      type: object
+      required: [action, manual_reference, note]
+      properties:
+        action: { type: string, enum: [mark_paid, mark_failed] }
+        manual_reference: { type: string, maxLength: 120 }
+        note: { type: string, maxLength: 500 }
+
+    ManualPaymentQueues:
+      type: object
+      required: [payouts, refunds]
+      properties:
+        payouts:
+          type: array
+          items: { $ref: "#/components/schemas/SellerPayout" }
+        refunds:
+          type: array
+          items: { $ref: "#/components/schemas/BuyerRefund" }
+
+    OrderStatusEvent:
+      type: object
+      required: [from, to, source, created_at]
+      properties:
+        from: { oneOf: [{ $ref: "#/components/schemas/OrderStatus" }, { type: "null" }] }
+        to: { $ref: "#/components/schemas/OrderStatus" }
+        source: { type: string }
+        reference: { type: string }
+        created_at: { type: string, format: date-time }
+
+    OrderAction:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [accept_delivery, open_dispute, withdraw_dispute, plan_fulfilment, dispatch_self_ship, mark_in_transit, mark_delivered, record_cod_collection, mark_returned, resolve_dispute] }
+        method: { type: string, enum: [dropoff, courier_pickup, self_ship] }
+        carrier: { type: string }
+        tracking_number: { type: string }
+        pickup_window: { type: string }
+        reason: { type: string, enum: [not_as_described, damaged, missing_pieces, authenticity_concern] }
+        explanation: { type: string }
+        resolution: { type: string, enum: [refund_buyer, release_seller] }
+        note: { type: string }
+        collection_reference: { type: string, minLength: 3, maxLength: 120 }
+        return_reason: { type: string, minLength: 10, maxLength: 500 }
+
+    DemoPaymentConfirmation:
+      type: object
+      required: [attempt_id, token]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        token: { type: string }
+
+    NegotiationStatus:
+      type: string
+      enum: [active, accepted, rejected, withdrawn, expired, purchased, unavailable]
+
+    NegotiationProposalStatus:
+      type: string
+      enum: [pending, accepted, rejected, withdrawn, superseded, expired, checkout_pending, purchased, unavailable]
+
+    NegotiationProposal:
+      type: object
+      required: [id, amount_pkr, proposed_by, status, expires_at, accepted_expires_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        amount_pkr: { type: integer, format: int64, minimum: 100 }
+        proposed_by: { type: string, enum: [buyer, seller] }
+        status: { $ref: "#/components/schemas/NegotiationProposalStatus" }
+        expires_at: { type: string, format: date-time }
+        accepted_expires_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+
+    Negotiation:
+      type: object
+      required:
+        - id
+        - listing_id
+        - variant_id
+        - title
+        - buyer_handle
+        - seller_handle
+        - list_price_pkr
+        - current_list_price_pkr
+        - status
+        - accepted_offer_id
+        - listing_available
+        - proposals
+        - created_at
+        - updated_at
+      properties:
+        id: { type: string, format: uuid }
+        listing_id: { type: string, format: uuid }
+        variant_id: { type: string, format: uuid }
+        title: { type: string }
+        buyer_handle: { type: string }
+        seller_handle: { type: string }
+        list_price_pkr: { type: integer, format: int64 }
+        current_list_price_pkr: { type: integer, format: int64 }
+        status: { $ref: "#/components/schemas/NegotiationStatus" }
+        accepted_offer_id: { type: [string, "null"], format: uuid }
+        listing_available: { type: boolean }
+        proposals:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/NegotiationProposal" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    NegotiationCollection:
+      type: object
+      required: [negotiations]
+      properties:
+        negotiations:
+          type: array
+          items: { $ref: "#/components/schemas/Negotiation" }
+
+    NotificationKind:
+      type: string
+      enum: [offer_received, counter_offer_received, offer_accepted, offer_declined, offer_withdrawn, offer_expired, competing_offer_closed, payout_paid, payout_failed, refund_pending, refund_paid, refund_failed, review_received]
+
+    Notification:
+      type: object
+      required: [id, kind, title, body, resource_kind, resource_id, destination, read_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/NotificationKind" }
+        title: { type: string }
+        body: { type: string }
+        resource_kind: { type: string, enum: [negotiation, listing, order, payout, refund] }
+        resource_id: { type: string, format: uuid }
+        destination: { type: string, pattern: "^/" }
+        read_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+
+    NotificationCount:
+      type: object
+      required: [unread_count]
+      properties:
+        unread_count: { type: integer, format: int64, minimum: 0 }
+
+    NotificationCollection:
+      type: object
+      required: [notifications, unread_count]
+      properties:
+        notifications:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        unread_count: { type: integer, format: int64, minimum: 0 }
+
+    NegotiationStart:
+      type: object
+      required: [listing_id, amount_pkr]
+      additionalProperties: false
+      properties:
+        listing_id: { type: string, format: uuid }
+        amount_pkr: { type: integer, format: int64, minimum: 100 }
+
+    NegotiationAction:
+      type: object
+      required: [action, expected_offer_id]
+      additionalProperties: false
+      properties:
+        action: { type: string, enum: [counter, accept, reject, withdraw] }
+        expected_offer_id: { type: string, format: uuid }
+        amount_pkr:
+          type: integer
+          format: int64
+          minimum: 100
+          description: Required only for counter.
+
     ListingVariant:
       type: object
-      required: [id, name, is_default, inventory_mode, quantity, quantity_total, quantity_available, quantity_reserved, price_paisa, attributes]
+      required: [id, name, is_default, inventory_mode, quantity, quantity_total, quantity_available, quantity_reserved, price_pkr, attributes]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -681,7 +1979,7 @@ components:
         quantity_total: { type: integer }
         quantity_available: { type: integer }
         quantity_reserved: { type: integer }
-        price_paisa: { type: integer, format: int64 }
+        price_pkr: { type: integer, format: int64 }
         attributes:
           type: object
           additionalProperties: true
@@ -724,7 +2022,7 @@ components:
 
     ListingSummary:
       type: object
-      required: [id, category_name_en, inventory_mode, quantity_available, quantity_total, status, title, price_paisa, version, updated_at]
+      required: [id, category_name_en, inventory_mode, quantity_available, quantity_total, status, title, price_pkr, version, updated_at]
       properties:
         id: { type: string, format: uuid }
         category_name_en: { type: string }
@@ -735,10 +2033,149 @@ components:
         status:
           $ref: "#/components/schemas/ListingStatus"
         title: { type: string }
-        price_paisa: { type: integer, format: int64 }
+        price_pkr: { type: integer, format: int64 }
         version: { type: integer }
         cover_url: { type: [string, "null"], format: uri }
         updated_at: { type: string, format: date-time }
+
+    PublicListingSeller:
+      type: object
+      required: [user_id, handle, kind, joined_at, reputation]
+      properties:
+        user_id: { type: string, format: uuid }
+        handle: { type: string }
+        kind:
+          $ref: "#/components/schemas/SellerKind"
+        storefront_name: { type: [string, "null"] }
+        joined_at: { type: string, format: date-time }
+        reputation:
+          $ref: "#/components/schemas/SellerReputation"
+
+    SellerReputation:
+      type: object
+      required: [items_sold, average_rating, review_count, histogram]
+      properties:
+        items_sold: { type: integer, format: int64, minimum: 0 }
+        average_rating: { type: number, format: double, minimum: 0, maximum: 5 }
+        review_count: { type: integer, format: int64, minimum: 0 }
+        histogram:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+
+    PublicSellerProfile:
+      type: object
+      required: [user_id, handle, joined_at, kind, city, reputation, reviews]
+      properties:
+        user_id: { type: string, format: uuid }
+        handle: { type: string }
+        joined_at: { type: string, format: date-time }
+        kind: { $ref: "#/components/schemas/SellerKind" }
+        city: { type: string }
+        storefront_name: { type: string }
+        storefront_bio: { type: string }
+        reputation: { $ref: "#/components/schemas/SellerReputation" }
+        reviews:
+          type: array
+          items: { $ref: "#/components/schemas/Review" }
+
+    PublicListing:
+      allOf:
+        - $ref: "#/components/schemas/Listing"
+        - type: object
+          required: [seller]
+          properties:
+            seller:
+              $ref: "#/components/schemas/PublicListingSeller"
+
+    PublicListingSummary:
+      type: object
+      required: [id, title, category_slug, category_name_en, condition, city, price_pkr, brand, cover_url, published_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        category_slug: { type: string }
+        category_name_en: { type: string }
+        condition: { type: string, enum: [new_with_tags, like_new, good, fair] }
+        city: { type: string }
+        price_pkr: { type: integer, format: int64 }
+        brand: { type: [string, "null"] }
+        cover_url: { type: [string, "null"], format: uri }
+        published_at: { type: string, format: date-time }
+
+    MarketplaceSearchDraft:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 500 }
+        condition: { type: string, enum: [new_with_tags, like_new, good, fair] }
+
+    MarketplaceSearchInterpretation:
+      type: object
+      required: [query, summary, search_text, category_slug, city, condition, min_price_pkr, max_price_pkr, size, color, occasion, understood]
+      properties:
+        query: { type: string }
+        summary: { type: string }
+        search_text: { type: [string, "null"] }
+        category_slug: { type: [string, "null"] }
+        city: { type: [string, "null"] }
+        condition: { type: [string, "null"] }
+        min_price_pkr: { type: [integer, "null"], format: int64 }
+        max_price_pkr: { type: [integer, "null"], format: int64 }
+        size: { type: [string, "null"] }
+        color: { type: [string, "null"] }
+        occasion: { type: [string, "null"] }
+        understood:
+          type: array
+          items: { type: string }
+
+    MarketplaceSearchResult:
+      type: object
+      required: [interpretation, listings, degraded]
+      properties:
+        interpretation:
+          $ref: "#/components/schemas/MarketplaceSearchInterpretation"
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicListingSummary"
+        degraded:
+          type: boolean
+          description: True when the model timed out or failed and the safe local interpreter was used.
+
+    ModerationListingSummary:
+      type: object
+      required: [id, title, category_name_en, price_pkr, seller_user_id, seller_handle, cover_url, submitted_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        category_name_en: { type: string }
+        price_pkr: { type: integer, format: int64 }
+        seller_user_id: { type: string, format: uuid }
+        seller_handle: { type: string }
+        cover_url: { type: [string, "null"], format: uri }
+        submitted_at: { type: string, format: date-time }
+
+    ModerationListingReview:
+      type: object
+      required: [listing, seller_user_id, seller_handle, submitted_at]
+      properties:
+        listing:
+          $ref: "#/components/schemas/Listing"
+        seller_user_id: { type: string, format: uuid }
+        seller_handle: { type: string }
+        submitted_at: { type: string, format: date-time }
+
+    ModerationDecision:
+      type: object
+      required: [decision, note]
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        note:
+          type: string
+          maxLength: 1000
+          description: Required with at least 10 characters when rejecting; ignored when approving.
 
     SellerKind:
       type: string
@@ -899,7 +2336,7 @@ components:
 
     SelfUser:
       type: object
-      required: [id, phone, handle, locale, joined_at, verification, seller]
+      required: [id, phone, handle, locale, staff_role, joined_at, verification, seller]
       properties:
         id:
           type: string
@@ -915,6 +2352,9 @@ components:
         legal_name:
           type: [string, "null"]
           description: Never present on `PublicUser`.
+        staff_role:
+          type: [string, "null"]
+          enum: [admin, null]
         joined_at:
           type: string
           format: date-time

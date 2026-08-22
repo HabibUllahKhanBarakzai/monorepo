@@ -1,0 +1,39 @@
+{
+	"name": "@preloved/operations",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite --host 0.0.0.0 --port 3100",
+		"build": "tsc -b && vite build",
+		"preview": "vite preview --host 0.0.0.0 --port 3100",
+		"contract": "openapi-typescript ../api/openapi.yaml -o src/api/schema.ts",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"typecheck": "tsc -b --pretty false",
+		"lint": "eslint .",
+		"test": "vitest run",
+		"verify": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+	},
+	"dependencies": {
+		"react": "^19.2.0",
+		"react-dom": "^19.2.0",
+		"react-router-dom": "^7.9.5"
+	},
+	"devDependencies": {
+		"@eslint/js": "^9.31.0",
+		"@types/node": "^22.15.0",
+		"@types/react": "^19.2.0",
+		"@types/react-dom": "^19.2.0",
+		"@vitejs/plugin-react": "^5.0.0",
+		"eslint": "^9.31.0",
+		"eslint-plugin-react-hooks": "^7.0.1",
+		"eslint-plugin-react-refresh": "^0.4.24",
+		"globals": "^16.3.0",
+		"openapi-typescript": "^7.8.0",
+		"prettier": "^3.6.2",
+		"typescript": "^5.9.2",
+		"typescript-eslint": "^8.66.0",
+		"vite": "^7.1.7",
+		"vitest": "^3.2.4"
+	}
+}

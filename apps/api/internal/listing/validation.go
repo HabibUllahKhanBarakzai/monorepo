@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/prelovedpk/preloved/apps/api/internal/geo"
+	"github.com/prelovedpk/preloved/apps/api/internal/listingprice"
 	"github.com/prelovedpk/preloved/apps/api/internal/validation"
 )
 
@@ -54,7 +55,7 @@ func validateDraft(input Draft) error {
 		} else {
 			add(input.Quantity >= 2 && input.Quantity <= 10_000, "quantity", "range", "Tracked inventory must be between 2 and 10,000.")
 		}
-		add(validPrice(input.PricePaisa), "price_paisa", "range", "Price must be between PKR 100 and PKR 1,000,000.")
+		add(listingprice.ValidPKR(input.PricePKR), "price_pkr", "range", listingprice.RangeMessage)
 	} else {
 		add(len(input.Variants) <= 50, "variants", "maximum", "A listing can have up to 50 options.")
 		seenNames := map[string]bool{}
@@ -70,7 +71,7 @@ func validateDraft(input Draft) error {
 			} else {
 				add(variant.Quantity >= 1 && variant.Quantity <= 10_000, prefix+"quantity", "range", "Stock must be between 1 and 10,000.")
 			}
-			add(validPrice(variant.PricePaisa), prefix+"price_paisa", "range", "Price must be between PKR 100 and PKR 1,000,000.")
+			add(listingprice.ValidPKR(variant.PricePKR), prefix+"price_pkr", "range", listingprice.RangeMessage)
 		}
 	}
 	add(len(input.Title) >= 5 && len(input.Title) <= 120, "title", "length", "Use 5 to 120 characters.")
@@ -94,10 +95,6 @@ func validateForSubmission(item Item) error {
 		problems = append(problems, validation.Problem{Field: "media_ids", Code: "minimum", Message: "Add at least 5 photos before submitting."})
 	}
 	return validation.InvalidIfAny(problems...)
-}
-
-func validPrice(price int64) bool {
-	return price >= 10_000 && price <= 100_000_000
 }
 
 func knownCondition(value Condition) bool {

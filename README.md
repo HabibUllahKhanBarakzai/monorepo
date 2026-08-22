@@ -8,9 +8,9 @@ market research and roadmap live in [`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.m
 ```
 apps/                 top-level units, each with its own toolchain
   api/                Go — system of record: auth, listings, orders, ledger, payouts
-                      also owns openapi.yaml, the API contract
+                      listing conversations, model adapters, and openapi.yaml
   web/                Next.js — buyer and seller PWA, plus the SEO surface
-  ai/                 Python — FastAPI + LangGraph: listing intake, search intent
+  operations/         React + TypeScript — noindex internal staff portal
   e2e/                Playwright — drives web against a running api
 infra/                deployment
   local/              docker-compose dependencies for development
@@ -27,47 +27,50 @@ then the generated API client belongs in the one app that uses it.
 
 ## Service boundaries
 
-Three processes, and the rules between them are load-bearing rather than
-stylistic. Each one exists because breaking it causes a specific, expensive
-class of bug.
+Three application processes, and the rules between them are load-bearing rather
+than stylistic.
 
 **`api` owns all state.** It owns the Postgres schema and every migration. It is
 the only service that writes application data.
 
-**`ai` never writes application data.** It takes inputs, returns structured
-output, and holds no application state. `api` persists the result. This is what
-keeps schema ownership in one place. The only database `ai` owns is its own
-LangGraph checkpoint store, which lives in a separate database so its DDL can
-never race `api`'s migrations.
+**Model providers never own application data.** `api` sends the current listing
+context, accepts structured proposals, validates them, and persists the result.
+Local development calls Ollama; production calls Alibaba Model Studio through
+the same OpenAI-compatible adapter.
 
 **Money never crosses a service boundary.** Escrow, payouts, withholding and the
 order state machine live entirely in `api`, inside single Postgres transactions.
 Nothing AI-adjacent touches them.
 
-**Every `ai` call is a queued job, never a request-path call.** A seller submits
-photos, `api` enqueues, a worker calls `ai`, `api` saves the draft. The
-consequence is deliberate: if `ai` is down, listing creation degrades to the
-manual form instead of failing.
+**Interactive model calls are bounded and optional.** A listing turn has a
+ten-second deadline, is persisted before inference, and has no inline retry. If
+the provider is down, the same API response preserves the draft and tells the
+web app to show the manual form.
 
 **Cross-service calls carry an idempotency key.** Retries are inevitable;
 double-paying a seller is not acceptable.
 
 ## Getting started
 
-Prerequisites: Go, Node with pnpm, Python, Docker.
+Prerequisites: Go, Node with pnpm, Ollama, Docker.
 
 ```sh
 make help          # list available targets
 make up            # start Postgres and Redis
-make dev           # run all three apps
+make dev           # start dependencies and print the app commands
+make api-run       # terminal 1: migrate, then run API with local OTP echo
+make web-dev       # terminal 2: web app showing the echoed OTP
+make operations-dev # terminal 3: internal portal on localhost:3100
 ```
 
-None of the three apps is scaffolded yet — this commit establishes the structure
-only. See each app's README for what goes where.
+After entering a phone number, the development code is shown on the code-entry
+screen. Production still refuses OTP echoing; override any local default by
+exporting the corresponding environment variable before running the target.
 
 ## Conventions
 
-- Money is always an integer count of paisa. Never a float, anywhere.
+- Listing prices are whole PKR integers. Ledger and settlement arithmetic uses
+  integer minor units behind the money domain boundary.
 - The API contract is defined in `apps/api/openapi.yaml` first; server stubs and
   the TypeScript client are generated from it, not hand-written in parallel.
 - Consequential decisions get an ADR in `docs/adr`.

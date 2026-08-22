@@ -71,6 +71,24 @@ describe("looksSubmittable", () => {
 });
 
 describe("planDestination", () => {
+	it("returns a buyer to the exact checkout after authentication", () => {
+		expect(
+			planDestination({
+				profileComplete: true,
+				alreadySells: false,
+				intent: "checkout:216c8005-17a4-4edb-9038-5130473c389c",
+			}),
+		).toEqual({ action: "enter_app", path: "/checkout/216c8005-17a4-4edb-9038-5130473c389c" });
+	});
+	it("returns a buyer to the item offer form after authentication", () => {
+		expect(
+			planDestination({
+				profileComplete: true,
+				alreadySells: false,
+				intent: "offer:216c8005-17a4-4edb-9038-5130473c389c",
+			}),
+		).toEqual({ action: "enter_app", path: "/items/216c8005-17a4-4edb-9038-5130473c389c?offer=1" });
+	});
 	it("sends an account with no handle to the handle step, whatever it came for", () => {
 		expect(planDestination({ profileComplete: false, alreadySells: false, intent: "sell" })).toEqual({
 			action: "choose_handle",

@@ -36,20 +36,20 @@ func TestBuyerBecomesASoloSellerWithoutAnewAccount(t *testing.T) {
 	}
 }
 
-// COD unlocks after one delivered prepaid order, and the trust tier then governs
-// the ceiling. Neither is something signup is allowed to grant.
-func TestANewSellerHasNoCodAndCannotBePaidOut(t *testing.T) {
+// Seller policy defaults to a conservative COD ceiling. Buyer eligibility is a
+// separate capability and still unlocks only after a completed prepaid order.
+func TestANewSellerHasConservativeCODPolicyAndCannotBePaidOut(t *testing.T) {
 	world := testdata.NewWorld(t)
 	world.SignsUp("03001111111", "sana")
 
 	started := world.Do(http.MethodPost, "/v1/me/seller", testdata.SoloRegistration())
 
 	seller := started.Body["seller"].(map[string]any)
-	if seller["cod_enabled"] != false {
-		t.Error("COD is enabled on a brand new seller")
+	if seller["cod_enabled"] != true {
+		t.Error("COD is disabled on a brand new seller")
 	}
-	if ceiling, _ := seller["cod_ceiling_paisa"].(float64); ceiling != 0 {
-		t.Errorf("cod_ceiling_paisa = %v, want 0", ceiling)
+	if ceiling, _ := seller["cod_ceiling_paisa"].(float64); ceiling != 10_000_000 {
+		t.Errorf("cod_ceiling_paisa = %v, want 10000000", ceiling)
 	}
 
 	verification := started.Body["verification"].(map[string]any)
@@ -62,6 +62,9 @@ func TestANewSellerHasNoCodAndCannotBePaidOut(t *testing.T) {
 	}
 	if verification["payout_destination_set"] != false {
 		t.Error("a seller who has sold nothing claims a payout destination")
+	}
+	if verification["cod_eligible"] != false {
+		t.Error("a buyer with no completed prepaid order is COD eligible")
 	}
 }
 

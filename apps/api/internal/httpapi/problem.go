@@ -8,6 +8,13 @@ import (
 
 	"github.com/prelovedpk/preloved/apps/api/internal/account"
 	"github.com/prelovedpk/preloved/apps/api/internal/listing"
+	"github.com/prelovedpk/preloved/apps/api/internal/listingintake"
+	"github.com/prelovedpk/preloved/apps/api/internal/moderation"
+	"github.com/prelovedpk/preloved/apps/api/internal/negotiation"
+	"github.com/prelovedpk/preloved/apps/api/internal/notification"
+	"github.com/prelovedpk/preloved/apps/api/internal/order"
+	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
+	"github.com/prelovedpk/preloved/apps/api/internal/review"
 	"github.com/prelovedpk/preloved/apps/api/internal/validation"
 )
 
@@ -90,7 +97,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			Detail: "Buyers see your handle, so it is needed before you can list.",
 		})
 
-	case errors.Is(err, listing.ErrNotSeller):
+	case errors.Is(err, listing.ErrNotSeller), errors.Is(err, listingintake.ErrNotSeller):
 		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-a-seller", Title: "Start selling first", Status: http.StatusForbidden})
 
 	case errors.Is(err, listing.ErrNotFound):
@@ -104,6 +111,102 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 	case errors.Is(err, listing.ErrInventoryUnavailable):
 		writeProblem(w, problem{Type: "https://preloved.pk/problems/inventory-unavailable", Title: "That quantity is no longer available", Status: http.StatusConflict})
+
+	case errors.Is(err, order.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Order not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, order.ErrListingUnavailable):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/inventory-unavailable", Title: "This item is no longer available", Status: http.StatusConflict, Detail: "Return to the listing and choose another item."})
+
+	case errors.Is(err, order.ErrOwnListing):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/own-listing", Title: "You cannot buy your own listing", Status: http.StatusConflict})
+
+	case errors.Is(err, order.ErrAcceptedOfferUnavailable):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/accepted-offer-unavailable", Title: "That accepted offer is no longer available", Status: http.StatusConflict, Detail: "Open your offers and refresh before checking out."})
+
+	case errors.Is(err, negotiation.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Offer conversation not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, negotiation.ErrOwnListing):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/own-listing", Title: "You cannot make an offer on your own listing", Status: http.StatusConflict})
+
+	case errors.Is(err, negotiation.ErrListingUnavailable):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/inventory-unavailable", Title: "This item is no longer available", Status: http.StatusConflict})
+
+	case errors.Is(err, negotiation.ErrAlreadyActive):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/negotiation-active", Title: "You already have an active offer for this item", Status: http.StatusConflict, Detail: "Open your offers to continue that conversation."})
+
+	case errors.Is(err, negotiation.ErrExpired):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/offer-expired", Title: "That offer has expired", Status: http.StatusConflict, Detail: "Return to the item to make a new offer."})
+
+	case errors.Is(err, negotiation.ErrStale):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/negotiation-changed", Title: "This offer changed", Status: http.StatusConflict, Detail: "Refresh before responding."})
+
+	case errors.Is(err, negotiation.ErrActionNotAllowed):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/negotiation-action-not-allowed", Title: "That offer action is not available", Status: http.StatusConflict, Detail: "Refresh the conversation before trying again."})
+
+	case errors.Is(err, notification.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Notification not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, order.ErrProviderUnavailable):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/payment-provider-unavailable", Title: "Secure payment is temporarily unavailable", Status: http.StatusServiceUnavailable, Detail: "Your card was not charged. Try again in a moment."})
+
+	case errors.Is(err, order.ErrInvalidProviderToken):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/provider-confirmation-invalid", Title: "Payment confirmation was not accepted", Status: http.StatusForbidden})
+
+	case errors.Is(err, order.ErrForbidden):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/operations-forbidden", Title: "Operations access required", Status: http.StatusForbidden})
+
+	case errors.Is(err, order.ErrActionNotAllowed):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/order-action-not-allowed", Title: "That order action is not available", Status: http.StatusConflict, Detail: "Refresh the order before trying again."})
+
+	case errors.Is(err, paymenttracking.ErrNotSeller):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-a-seller", Title: "Start selling first", Status: http.StatusForbidden})
+
+	case errors.Is(err, paymenttracking.ErrForbidden):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/operations-forbidden", Title: "Operations access required", Status: http.StatusForbidden})
+
+	case errors.Is(err, paymenttracking.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Payment record not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, paymenttracking.ErrInsufficientEarnings):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/insufficient-earnings", Title: "That amount is not available", Status: http.StatusConflict, Detail: "Refresh your earnings before requesting a payout."})
+
+	case errors.Is(err, paymenttracking.ErrActionNotAllowed):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/payment-action-not-allowed", Title: "That payment action is not available", Status: http.StatusConflict})
+
+	case errors.Is(err, review.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Review or seller not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, review.ErrNotEligible):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/review-not-eligible", Title: "This order cannot be reviewed yet", Status: http.StatusConflict, Detail: "Reviews unlock after the order is completed."})
+
+	case errors.Is(err, review.ErrAlreadySubmitted):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/review-exists", Title: "You already reviewed this order", Status: http.StatusConflict})
+
+	case errors.Is(err, review.ErrForbidden):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/operations-forbidden", Title: "Operations access required", Status: http.StatusForbidden})
+
+	case errors.Is(err, review.ErrActionNotAllowed):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/review-action-not-allowed", Title: "That review action is not available", Status: http.StatusConflict})
+
+	case errors.Is(err, moderation.ErrForbidden):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/moderation-forbidden", Title: "Moderation access required", Status: http.StatusForbidden})
+
+	case errors.Is(err, moderation.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Listing review not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, moderation.ErrAlreadyReviewed):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/already-reviewed", Title: "This listing was already reviewed", Status: http.StatusConflict})
+
+	case errors.Is(err, listingintake.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Listing conversation not found", Status: http.StatusNotFound})
+
+	case errors.Is(err, listingintake.ErrTurnConflict):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/listing-intake-conflict", Title: "This conversation changed", Status: http.StatusConflict, Detail: "Refresh the listing conversation before sending another message."})
+
+	case errors.Is(err, listingintake.ErrTurnInProgress):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/listing-intake-processing", Title: "That message is still being processed", Status: http.StatusConflict, Detail: "Wait a moment and retry the same message.", RetryAfterSeconds: 2})
 
 	default:
 		s.log.Error("unhandled request failure",

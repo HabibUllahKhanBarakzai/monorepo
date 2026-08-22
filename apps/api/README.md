@@ -17,7 +17,9 @@ internal/
   pg/             pool construction, transaction helpers
   store/          sqlc-generated queries and row types  [generated]
   listing/        catalogue coordination, seller offers, inventory, lifecycle
+  listingintake/  durable conversations and OpenAI-compatible model boundary
   media/          local, S3, and GCS object-store adapters
+  order/          checkout, reservation expiry, and hosted-payment handoff
 migrations/       goose SQL migrations
 journey/          system-of-system tests (see docs/TESTING.md)
 testdata/         fixture builders
@@ -25,7 +27,7 @@ testdata/         fixture builders
 
 Arriving with the feature that needs it, in roughly this order — `config` and
 `httpapi` with the first endpoint; `account` with phone OTP signup; `clock` with
-escrow timing; `listing`, `search`; `order`, `payment`, `carrier`, `notify`,
+escrow timing; `listing`, `search`, `order`; `payment`, `carrier`, `notify`,
 `worker` and `cmd/worker` with checkout and fulfilment; `payout` and `tax` with
 release and reconciliation. `openapi.yaml` lands with the first endpoint too.
 
@@ -61,8 +63,8 @@ thing that implements it. Move it out when a second implementation exists.
   typed Go. Ledger and reconciliation queries are the ones that must be exactly
   right, and they are clearer as SQL than as a query builder.
 - **`goose`** for migrations, plain SQL up and down.
-- **Money is `money.Paisa`, a named `int64`.** Mixing an amount with a plain
-  integer is a compile error. There is no float in this codebase.
+- **Listing prices are whole PKR integers.** Ledger, fee and settlement amounts
+  use `money.Paisa` inside the money domain; neither representation is a float.
 - **Compliance is in the domain model, not bolted on.** Withholding and the
   monthly FBR statement belong in migrations from the start, per the product
   plan §10.
@@ -79,8 +81,10 @@ unbalanced transaction either.
 
 Corrections are reversing entries. The ledger is append-only.
 
-Never block a request on a third party. Payment gateways and courier APIs take
-seconds; accept, enqueue, return.
+Never make a required state transition depend on a third party. Payment and
+courier work is queued. Interactive listing assistance is the narrow exception:
+the API makes one optional model call with a ten-second deadline and preserves a
+manual-form fallback when it fails.
 
 ## Conventions
 
@@ -145,6 +149,40 @@ directory while uploaded files remain ignored.
   Credentials.
 
 The database stores provider plus object key, never a permanent delivery URL.
+
+## Listing-intake model provider
+
+The API owns conversational sessions and calls an OpenAI-compatible model
+endpoint through `internal/listingintake`. Development defaults to local Ollama:
+
+```sh
+AI_PROVIDER=ollama
+AI_BASE_URL=http://localhost:11434/v1
+AI_API_KEY=ollama
+AI_MODEL=qwen3-vl:4b-instruct
+AI_TIMEOUT=30s
+AI_MAX_CONCURRENCY=4
+```
+
+Production requires `AI_PROVIDER=dashscope`, an HTTPS workspace endpoint, and a
+real `AI_API_KEY`; its model default is `qwen-plus`. The model name is configuration so an evaluated Qwen release
+can be promoted without changing listing business rules. Development allows
+thirty seconds for a local model. Production keeps a strict ten-second ceiling;
+requests that exceed it degrade to the manual form and are not retried inline.
+
+## Hosted checkout
+
+`internal/order` creates an idempotent pending order and reserves inventory
+before sending the buyer to a hosted payment page. The API accepts address,
+delivery choice, and payment-method category only; it has no request field or
+database column capable of receiving a card number, CVC, or wallet PIN.
+
+Local development uses `demo_hosted`, which redirects to the web app's provider
+simulator and confirms with a one-time hashed token. The demo confirmation
+endpoint is unavailable outside development. A contracted EMI/PSP adapter must
+replace `DemoProvider` before production; its verified webhook calls the same
+paid transition. Pending sessions expire after 15 minutes and a concurrent-safe
+background sweep releases their reserved inventory.
 
 ## Product and listing model
 

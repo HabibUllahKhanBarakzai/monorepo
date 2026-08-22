@@ -217,6 +217,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/listing-intake/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a category-scoped listing conversation */
+        post: operations["createListingIntakeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/listing-intake/sessions/{sessionID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        /** Resume a listing conversation from canonical Go state */
+        get: operations["fetchListingIntakeSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/listing-intake/sessions/{sessionID}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract and persist one ordered seller turn
+         * @description The pair `(sessionID, turn_seq)` is idempotent. Repeating a completed
+         *     turn returns its stored result without another model call. Provider
+         *     failures return a successful degraded result so the web app can keep
+         *     the manual listing form available.
+         *
+         */
+        post: operations["createListingIntakeTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/listings": {
         parameters: {
             query?: never;
@@ -269,6 +331,568 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listBuyerOrders"];
+        put?: never;
+        /**
+         * Reserve one item and create a hosted payment session
+         * @description The idempotency key is scoped to the buyer. Repeating it returns the same
+         *     order and provider redirect rather than reserving inventory twice. No
+         *     card or wallet credential is accepted by this endpoint.
+         *
+         */
+        post: operations["createOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/checkout/cod-option": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check whether the signed-in buyer can use COD for a listing */
+        get: operations["fetchCODOption"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/negotiations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in buyer's offer conversations */
+        get: operations["listBuyerNegotiations"];
+        put?: never;
+        /** Make a lower-than-list-price offer on an available item */
+        post: operations["createNegotiation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/negotiations/{negotiationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["fetchBuyerNegotiation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/negotiations/{negotiationID}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept, reject, counter, or withdraw the current proposal as buyer */
+        post: operations["actOnBuyerNegotiation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/negotiations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List offer conversations for the signed-in seller's items */
+        get: operations["listSellerNegotiations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/negotiations/{negotiationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["fetchSellerNegotiation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/negotiations/{negotiationID}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept, reject, counter, or withdraw the current proposal as seller */
+        post: operations["actOnSellerNegotiation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["unreadNotificationCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream notification and unread-count updates over SSE */
+        get: operations["streamNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/{notificationID}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/orders/{orderID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        /** Fetch one buyer-owned order and its provider-confirmed status */
+        get: operations["fetchOrder"];
+        put?: never;
+        /** Accept delivery, open a protected dispute, or withdraw one */
+        post: operations["actOnBuyerOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/orders/{orderID}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review a seller after a completed order */
+        post: operations["submitOrderReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listSellerOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/orders/{orderID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["fetchSellerOrder"];
+        put?: never;
+        post: operations["actOnSellerOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fetchSellerPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/seller/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requestSellerPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMaintenanceOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/orders/{orderID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["fetchMaintenanceOrder"];
+        put?: never;
+        post: operations["actOnMaintenanceOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMaintenancePayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/payouts/{payoutID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideMaintenancePayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/refunds/{refundID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                refundID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideMaintenanceRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMaintenanceReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maintenance/reviews/{reviewID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reviewID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["moderateReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payment-provider/demo/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simulate the hosted provider callback in local development
+         * @description Refused outside development. A contracted provider replaces this with its signed webhook adapter.
+         */
+        post: operations["confirmDemoPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the oldest pending listing reviews first */
+        get: operations["listPendingModerationListings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/listings/{listingID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listingID: string;
+            };
+            cookie?: never;
+        };
+        get: operations["fetchPendingModerationListing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/listings/{listingID}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listingID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decidePendingModerationListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPublicListings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listing-search/interpretations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["interpretMarketplaceSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/{listingID}": {
         parameters: {
             query?: never;
@@ -277,6 +901,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["fetchPublicListing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sellers/{handle}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fetchPublicSeller"];
         put?: never;
         post?: never;
         delete?: never;
@@ -368,8 +1008,10 @@ export interface components {
             key: string;
             label_en: string;
             label_ur: string;
+            question: string;
             /** @enum {string} */
             value_kind: "text" | "integer" | "decimal" | "boolean" | "text_list";
+            allowed_values: string[];
             unit?: string | null;
             /** @enum {string} */
             scope: "product" | "variant";
@@ -392,6 +1034,84 @@ export interface components {
             /** Format: int64 */
             byte_size: number;
         };
+        ListingIntakeEvidence: {
+            /** @enum {string} */
+            kind: "explicit_text" | "explicit_choice" | "image_observation" | "model_interpretation" | "inferred";
+            /** Format: uuid */
+            source_id: string;
+            excerpt: string | null;
+        };
+        ListingIntakeFieldState: {
+            value: unknown;
+            /** @enum {string} */
+            status: "proposed" | "confirmed";
+            evidence: components["schemas"]["ListingIntakeEvidence"];
+            /** @enum {string} */
+            confidence: "high" | "medium" | "low";
+            review_required: boolean;
+            /** @description The seller explicitly chose not to provide this field during intake. */
+            skipped: boolean;
+        };
+        ListingIntakeFields: {
+            [key: string]: components["schemas"]["ListingIntakeFieldState"];
+        };
+        ListingIntakeQuestion: {
+            field: string;
+            text: string;
+        };
+        ListingIntakePatch: {
+            field: string;
+            value: unknown;
+            evidence: components["schemas"]["ListingIntakeEvidence"];
+            /** @enum {string} */
+            confidence: "high" | "medium" | "low";
+            review_required: boolean;
+        };
+        ListingIntakeSession: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            category_id: string;
+            fields: components["schemas"]["ListingIntakeFields"];
+            state_version: number;
+            next_turn_seq: number;
+            /** @enum {string} */
+            status: "active" | "ready";
+            next_question: components["schemas"]["ListingIntakeQuestion"] | null;
+            history: components["schemas"]["ListingIntakeHistoryEntry"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ListingIntakeHistoryEntry: {
+            /** Format: uuid */
+            message_id: string;
+            seller_text: string | null;
+            next_question: components["schemas"]["ListingIntakeQuestion"] | null;
+            ready_for_review: boolean;
+        };
+        ListingIntakeTurnDraft: {
+            turn_seq: number;
+            /** Format: uuid */
+            message_id: string;
+            text: string | null;
+            media_ids: string[];
+            confirm_fields: string[];
+        };
+        ListingIntakeTurn: {
+            /** Format: uuid */
+            session_id: string;
+            turn_seq: number;
+            next_turn_seq: number;
+            state_version: number;
+            fields: components["schemas"]["ListingIntakeFields"];
+            patches: components["schemas"]["ListingIntakePatch"][];
+            next_question: components["schemas"]["ListingIntakeQuestion"] | null;
+            ready_for_review: boolean;
+            degraded: boolean;
+            error_code: string | null;
+        };
         ListingDraft: {
             /** Format: uuid */
             category_id: string;
@@ -405,8 +1125,10 @@ export interface components {
             /** @enum {string} */
             condition: "new_with_tags" | "like_new" | "good" | "fair";
             /** Format: int64 */
-            price_paisa: number;
+            price_pkr: number;
             city: string;
+            /** @description Whether this item may be purchased with cash on delivery when buyer and seller limits allow it. */
+            cod_enabled: boolean;
             media_ids: string[];
             attributes: {
                 [key: string]: unknown;
@@ -427,10 +1149,380 @@ export interface components {
             inventory_mode: components["schemas"]["InventoryMode"];
             quantity: number;
             /** Format: int64 */
-            price_paisa: number;
+            price_pkr: number;
             attributes: {
                 [key: string]: unknown;
             };
+        };
+        /** @enum {string} */
+        PaymentMethod: "card" | "wallet" | "cod";
+        /** @enum {string} */
+        DeliveryMethod: "home_delivery" | "pickup_point";
+        /** @enum {string} */
+        OrderStatus: "pending_payment" | "paid" | "cod_confirmed" | "fulfilment_planned" | "in_transit" | "delivered" | "completed" | "disputed" | "refund_pending" | "refunded" | "returned" | "payment_failed" | "cancelled";
+        CODOption: {
+            eligible: boolean;
+            /** @enum {string} */
+            reason: "eligible" | "prepaid_history_required" | "seller_disabled" | "listing_disabled" | "seller_ceiling_exceeded" | "buyer_ceiling_exceeded";
+            /** Format: int64 */
+            advance_paisa: number;
+            /** Format: int64 */
+            amount_due_paisa: number;
+            /** Format: int64 */
+            buyer_trust_ceiling_paisa: number;
+            /** Format: int64 */
+            seller_ceiling_paisa: number;
+        };
+        OrderAddress: {
+            first_name: string;
+            last_name: string;
+            line: string;
+            /** @description A `City.code`. */
+            city: string;
+            landmark?: string;
+            /** @description Pakistani mobile number; normalized to E.164 by the API. */
+            phone: string;
+        };
+        OrderDraft: {
+            /** Format: uuid */
+            listing_id: string;
+            /**
+             * Format: uuid
+             * @description Optional opaque accepted proposal. The API revalidates buyer, listing, amount, state, and expiry.
+             */
+            accepted_offer_id?: string;
+            /** Format: uuid */
+            idempotency_key: string;
+            payment_method: components["schemas"]["PaymentMethod"];
+            delivery_method: components["schemas"]["DeliveryMethod"];
+            address: components["schemas"]["OrderAddress"];
+        };
+        Order: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            /**
+             * Format: uuid
+             * @description The accepted proposal claimed by checkout, when this order uses a negotiated price.
+             */
+            negotiation_offer_id: string | null;
+            status: components["schemas"]["OrderStatus"];
+            item_title: string;
+            variant_name: string;
+            payment_method: components["schemas"]["PaymentMethod"];
+            delivery_method: components["schemas"]["DeliveryMethod"];
+            /** Format: int64 */
+            item_price_paisa: number;
+            /** Format: int64 */
+            delivery_fee_paisa: number;
+            /** Format: int64 */
+            buyer_protection_paisa: number;
+            /** Format: int64 */
+            total_paisa: number;
+            /** @description Omitted from seller responses. */
+            address?: components["schemas"]["OrderAddress"] | null;
+            provider: string;
+            /** Format: uuid */
+            payment_attempt_id: string;
+            /**
+             * Format: uri
+             * @description Hosted provider URL. Absent until the provider session is ready.
+             */
+            provider_redirect_url?: string;
+            /** Format: date-time */
+            paid_at: string | null;
+            /** Format: date-time */
+            payment_expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            fulfilment: components["schemas"]["OrderFulfilment"] | null;
+            dispute: components["schemas"]["OrderDispute"] | null;
+            refund: components["schemas"]["BuyerRefund"] | null;
+            review: components["schemas"]["OrderReview"] | null;
+            can_review: boolean;
+            cod: components["schemas"]["OrderCOD"] | null;
+            events: components["schemas"]["OrderStatusEvent"][];
+        };
+        OrderCollection: {
+            orders: components["schemas"]["Order"][];
+        };
+        OrderFulfilment: {
+            /** @enum {string} */
+            method: "dropoff" | "courier_pickup" | "self_ship";
+            carrier?: string;
+            tracking_number?: string;
+            pickup_window?: string;
+            handover_reference: string;
+            delivery_code?: string;
+            /** Format: date-time */
+            planned_at: string;
+            /** Format: date-time */
+            dispatched_at: string | null;
+            /** Format: date-time */
+            delivered_at: string | null;
+            /** Format: date-time */
+            inspection_expires_at: string | null;
+        };
+        OrderCOD: {
+            /** Format: int64 */
+            advance_paisa: number;
+            /** Format: int64 */
+            amount_due_paisa: number;
+            /** Format: int64 */
+            buyer_trust_ceiling_paisa: number;
+            /** Format: int64 */
+            seller_ceiling_paisa: number;
+            /** @enum {string} */
+            status: "advance_pending" | "confirmed" | "collected" | "returned";
+            collection_reference?: string;
+            /** Format: date-time */
+            confirmed_at: string | null;
+            /** Format: date-time */
+            collected_at: string | null;
+            /** Format: date-time */
+            returned_at: string | null;
+            return_reason?: string;
+        };
+        OrderDispute: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            reason: "not_as_described" | "damaged" | "missing_pieces" | "authenticity_concern";
+            explanation: string;
+            /** @enum {string} */
+            status: "open" | "resolved_refund" | "resolved_release" | "withdrawn";
+            resolution_note?: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
+        SellerPayout: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            seller_user_id: string;
+            /** Format: int64 */
+            amount_paisa: number;
+            /** @enum {string} */
+            status: "requested" | "paid" | "failed" | "cancelled";
+            manual_reference?: string;
+            note?: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            processed_at: string | null;
+        };
+        BuyerRefund: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            /** Format: uuid */
+            buyer_user_id: string;
+            /** Format: int64 */
+            amount_paisa: number;
+            /** @enum {string} */
+            status: "pending" | "completed" | "failed";
+            manual_reference?: string;
+            note?: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            processed_at: string | null;
+        };
+        OrderReview: {
+            /** Format: uuid */
+            id: string;
+            rating: number;
+            comment?: string;
+            anonymous: boolean;
+            /** @enum {string} */
+            status: "published" | "hidden";
+            /** Format: date-time */
+            created_at: string;
+        };
+        ReviewDraft: {
+            rating: number;
+            comment: string;
+            anonymous: boolean;
+        };
+        Review: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            reviewer_handle?: string;
+            seller_handle?: string;
+            item_title?: string;
+            rating: number;
+            comment?: string;
+            anonymous: boolean;
+            /** @enum {string} */
+            status: "published" | "hidden";
+            moderation_note?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            moderated_at: string | null;
+        };
+        ReviewCollection: {
+            reviews: components["schemas"]["Review"][];
+        };
+        ReviewModerationDecision: {
+            /** @enum {string} */
+            action: "hide" | "restore";
+            note: string;
+        };
+        SellerPaymentSummary: {
+            /** Format: int64 */
+            held_paisa: number;
+            /** Format: int64 */
+            available_paisa: number;
+            /** Format: int64 */
+            requested_paisa: number;
+            /** Format: int64 */
+            paid_paisa: number;
+            payouts: components["schemas"]["SellerPayout"][];
+        };
+        PayoutRequest: {
+            /** Format: int64 */
+            amount_paisa: number;
+        };
+        ManualPaymentDecision: {
+            /** @enum {string} */
+            action: "mark_paid" | "mark_failed";
+            manual_reference: string;
+            note: string;
+        };
+        ManualPaymentQueues: {
+            payouts: components["schemas"]["SellerPayout"][];
+            refunds: components["schemas"]["BuyerRefund"][];
+        };
+        OrderStatusEvent: {
+            from: components["schemas"]["OrderStatus"] | null;
+            to: components["schemas"]["OrderStatus"];
+            source: string;
+            reference?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAction: {
+            /** @enum {string} */
+            action: "accept_delivery" | "open_dispute" | "withdraw_dispute" | "plan_fulfilment" | "dispatch_self_ship" | "mark_in_transit" | "mark_delivered" | "record_cod_collection" | "mark_returned" | "resolve_dispute";
+            /** @enum {string} */
+            method?: "dropoff" | "courier_pickup" | "self_ship";
+            carrier?: string;
+            tracking_number?: string;
+            pickup_window?: string;
+            /** @enum {string} */
+            reason?: "not_as_described" | "damaged" | "missing_pieces" | "authenticity_concern";
+            explanation?: string;
+            /** @enum {string} */
+            resolution?: "refund_buyer" | "release_seller";
+            note?: string;
+            collection_reference?: string;
+            return_reason?: string;
+        };
+        DemoPaymentConfirmation: {
+            /** Format: uuid */
+            attempt_id: string;
+            token: string;
+        };
+        /** @enum {string} */
+        NegotiationStatus: "active" | "accepted" | "rejected" | "withdrawn" | "expired" | "purchased" | "unavailable";
+        /** @enum {string} */
+        NegotiationProposalStatus: "pending" | "accepted" | "rejected" | "withdrawn" | "superseded" | "expired" | "checkout_pending" | "purchased" | "unavailable";
+        NegotiationProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            amount_pkr: number;
+            /** @enum {string} */
+            proposed_by: "buyer" | "seller";
+            status: components["schemas"]["NegotiationProposalStatus"];
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            accepted_expires_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        Negotiation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            title: string;
+            buyer_handle: string;
+            seller_handle: string;
+            /** Format: int64 */
+            list_price_pkr: number;
+            /** Format: int64 */
+            current_list_price_pkr: number;
+            status: components["schemas"]["NegotiationStatus"];
+            /** Format: uuid */
+            accepted_offer_id: string | null;
+            listing_available: boolean;
+            proposals: components["schemas"]["NegotiationProposal"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        NegotiationCollection: {
+            negotiations: components["schemas"]["Negotiation"][];
+        };
+        /** @enum {string} */
+        NotificationKind: "offer_received" | "counter_offer_received" | "offer_accepted" | "offer_declined" | "offer_withdrawn" | "offer_expired" | "competing_offer_closed" | "payout_paid" | "payout_failed" | "refund_pending" | "refund_paid" | "refund_failed" | "review_received";
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["NotificationKind"];
+            title: string;
+            body: string;
+            /** @enum {string} */
+            resource_kind: "negotiation" | "listing" | "order" | "payout" | "refund";
+            /** Format: uuid */
+            resource_id: string;
+            destination: string;
+            /** Format: date-time */
+            read_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        NotificationCount: {
+            /** Format: int64 */
+            unread_count: number;
+        };
+        NotificationCollection: {
+            notifications: components["schemas"]["Notification"][];
+            /** Format: int64 */
+            unread_count: number;
+        };
+        NegotiationStart: {
+            /** Format: uuid */
+            listing_id: string;
+            /** Format: int64 */
+            amount_pkr: number;
+        };
+        NegotiationAction: {
+            /** @enum {string} */
+            action: "counter" | "accept" | "reject" | "withdraw";
+            /** Format: uuid */
+            expected_offer_id: string;
+            /**
+             * Format: int64
+             * @description Required only for counter.
+             */
+            amount_pkr?: number;
         };
         ListingVariant: {
             /** Format: uuid */
@@ -443,7 +1535,7 @@ export interface components {
             quantity_available: number;
             quantity_reserved: number;
             /** Format: int64 */
-            price_paisa: number;
+            price_pkr: number;
             attributes: {
                 [key: string]: unknown;
             };
@@ -484,12 +1576,122 @@ export interface components {
             status: components["schemas"]["ListingStatus"];
             title: string;
             /** Format: int64 */
-            price_paisa: number;
+            price_pkr: number;
             version: number;
             /** Format: uri */
             cover_url?: string | null;
             /** Format: date-time */
             updated_at: string;
+        };
+        PublicListingSeller: {
+            /** Format: uuid */
+            user_id: string;
+            handle: string;
+            kind: components["schemas"]["SellerKind"];
+            storefront_name?: string | null;
+            /** Format: date-time */
+            joined_at: string;
+            reputation: components["schemas"]["SellerReputation"];
+        };
+        SellerReputation: {
+            /** Format: int64 */
+            items_sold: number;
+            /** Format: double */
+            average_rating: number;
+            /** Format: int64 */
+            review_count: number;
+            histogram: {
+                [key: string]: number;
+            };
+        };
+        PublicSellerProfile: {
+            /** Format: uuid */
+            user_id: string;
+            handle: string;
+            /** Format: date-time */
+            joined_at: string;
+            kind: components["schemas"]["SellerKind"];
+            city: string;
+            storefront_name?: string;
+            storefront_bio?: string;
+            reputation: components["schemas"]["SellerReputation"];
+            reviews: components["schemas"]["Review"][];
+        };
+        PublicListing: components["schemas"]["Listing"] & {
+            seller: components["schemas"]["PublicListingSeller"];
+        };
+        PublicListingSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            category_slug: string;
+            category_name_en: string;
+            /** @enum {string} */
+            condition: "new_with_tags" | "like_new" | "good" | "fair";
+            city: string;
+            /** Format: int64 */
+            price_pkr: number;
+            brand: string | null;
+            /** Format: uri */
+            cover_url: string | null;
+            /** Format: date-time */
+            published_at: string;
+        };
+        MarketplaceSearchDraft: {
+            query: string;
+            /** @enum {string} */
+            condition?: "new_with_tags" | "like_new" | "good" | "fair";
+        };
+        MarketplaceSearchInterpretation: {
+            query: string;
+            summary: string;
+            search_text: string | null;
+            category_slug: string | null;
+            city: string | null;
+            condition: string | null;
+            /** Format: int64 */
+            min_price_pkr: number | null;
+            /** Format: int64 */
+            max_price_pkr: number | null;
+            size: string | null;
+            color: string | null;
+            occasion: string | null;
+            understood: string[];
+        };
+        MarketplaceSearchResult: {
+            interpretation: components["schemas"]["MarketplaceSearchInterpretation"];
+            listings: components["schemas"]["PublicListingSummary"][];
+            /** @description True when the model timed out or failed and the safe local interpreter was used. */
+            degraded: boolean;
+        };
+        ModerationListingSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            category_name_en: string;
+            /** Format: int64 */
+            price_pkr: number;
+            /** Format: uuid */
+            seller_user_id: string;
+            seller_handle: string;
+            /** Format: uri */
+            cover_url: string | null;
+            /** Format: date-time */
+            submitted_at: string;
+        };
+        ModerationListingReview: {
+            listing: components["schemas"]["Listing"];
+            /** Format: uuid */
+            seller_user_id: string;
+            seller_handle: string;
+            /** Format: date-time */
+            submitted_at: string;
+        };
+        ModerationDecision: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            /** @description Required with at least 10 characters when rejecting; ignored when approving. */
+            note: string;
         };
         /** @enum {string} */
         SellerKind: "solo" | "boutique";
@@ -584,6 +1786,8 @@ export interface components {
             locale: components["schemas"]["Locale"];
             /** @description Never present on `PublicUser`. */
             legal_name?: string | null;
+            /** @enum {string|null} */
+            staff_role: "admin" | null;
             /** Format: date-time */
             joined_at: string;
             verification: components["schemas"]["Verification"];
@@ -931,6 +2135,97 @@ export interface operations {
             422: components["responses"]["Invalid"];
         };
     };
+    createListingIntakeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    category_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Durable listing conversation created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingIntakeSession"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    fetchListingIntakeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current conversation state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingIntakeSession"];
+                };
+            };
+            /** @description Missing or owned by another seller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createListingIntakeTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingIntakeTurnDraft"];
+            };
+        };
+        responses: {
+            /** @description Persisted turn result or degraded manual-form fallback. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingIntakeTurn"];
+                };
+            };
+            /** @description Turn ordering conflict or the same turn is still processing. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
     listOwnedListings: {
         parameters: {
             query?: never;
@@ -1064,6 +2359,1002 @@ export interface operations {
             };
         };
     };
+    listBuyerOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in buyer's purchases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCollection"];
+                };
+            };
+        };
+    };
+    createOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderDraft"];
+            };
+        };
+        responses: {
+            /** @description Inventory reserved and provider redirect prepared. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Listing is unavailable or belongs to the buyer. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
+            /** @description Hosted payment provider could not create a session; inventory was released. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fetchCODOption: {
+        parameters: {
+            query: {
+                listing_id: string;
+                /** @description Optional accepted proposal whose lower price is revalidated by the API. */
+                accepted_offer_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description COD eligibility, limits, advance shipping charge, and amount due at delivery. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CODOption"];
+                };
+            };
+            /** @description Listing is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listBuyerNegotiations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Buyer-owned negotiations, newest activity first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NegotiationCollection"];
+                };
+            };
+        };
+    };
+    createNegotiation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NegotiationStart"];
+            };
+        };
+        responses: {
+            /** @description Offer conversation created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Negotiation"];
+                };
+            };
+            /** @description Listing unavailable, owned by the buyer, or already has an active conversation. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    fetchBuyerNegotiation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Buyer-owned negotiation with immutable proposal history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Negotiation"];
+                };
+            };
+            /** @description Missing or belongs to another buyer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    actOnBuyerNegotiation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NegotiationAction"];
+            };
+        };
+        responses: {
+            /** @description Negotiation updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Negotiation"];
+                };
+            };
+            /** @description Proposal changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    listSellerNegotiations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seller-owned negotiation queue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NegotiationCollection"];
+                };
+            };
+        };
+    };
+    fetchSellerNegotiation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seller-owned negotiation with immutable proposal history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Negotiation"];
+                };
+            };
+            /** @description Missing or belongs to another seller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    actOnSellerNegotiation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                negotiationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NegotiationAction"];
+            };
+        };
+        responses: {
+            /** @description Negotiation updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Negotiation"];
+                };
+            };
+            /** @description Proposal changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest durable notifications and current unread count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationCollection"];
+                };
+            };
+        };
+    };
+    unreadNotificationCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current unread notification count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationCount"];
+                };
+            };
+        };
+    };
+    streamNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A reconnecting text/event-stream containing sync and notification events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification marked read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            /** @description Notification not found or owned by another account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    markAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All notifications marked read. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fetchOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Buyer order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Missing or belongs to another buyer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    actOnBuyerOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderAction"];
+            };
+        };
+        responses: {
+            /** @description Updated buyer order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+        };
+    };
+    submitOrderReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDraft"];
+            };
+        };
+        responses: {
+            /** @description Verified transaction review published. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Order is incomplete or already reviewed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listSellerOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sales owned by the signed-in seller. Buyer address and delivery code are omitted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCollection"];
+                };
+            };
+        };
+    };
+    fetchSellerOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seller-owned sale without buyer private delivery data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+        };
+    };
+    actOnSellerOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderAction"];
+            };
+        };
+        responses: {
+            /** @description Fulfilment plan or self-ship dispatch saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+        };
+    };
+    fetchSellerPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Held and available earnings with manual payout history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SellerPaymentSummary"];
+                };
+            };
+        };
+    };
+    requestSellerPayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Manual payout requested and available funds reserved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SellerPayout"];
+                };
+            };
+            /** @description Amount exceeds available earnings. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMaintenanceOrders: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["OrderStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Staff operations queue, with disputes first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCollection"];
+                };
+            };
+            /** @description Operations access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fetchMaintenanceOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complete operational order record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+        };
+    };
+    actOnMaintenanceOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderAction"];
+            };
+        };
+        responses: {
+            /** @description Courier state or dispute resolution applied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+        };
+    };
+    listMaintenancePayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Manual seller payout and buyer refund queues. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualPaymentQueues"];
+                };
+            };
+        };
+    };
+    decideMaintenancePayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualPaymentDecision"];
+            };
+        };
+        responses: {
+            /** @description Payout marked paid or failed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SellerPayout"];
+                };
+            };
+        };
+    };
+    decideMaintenanceRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                refundID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualPaymentDecision"];
+            };
+        };
+        responses: {
+            /** @description Refund marked paid or failed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuyerRefund"];
+                };
+            };
+        };
+    };
+    listMaintenanceReviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transaction review moderation queue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewCollection"];
+                };
+            };
+        };
+    };
+    moderateReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reviewID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewModerationDecision"];
+            };
+        };
+        responses: {
+            /** @description Review visibility updated with an audit reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+        };
+    };
+    confirmDemoPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoPaymentConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Payment confirmed and reserved inventory captured. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Invalid provider token. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Demo provider is disabled. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listPendingModerationListings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Staff review queue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        listings: components["schemas"]["ModerationListingSummary"][];
+                    };
+                };
+            };
+            /** @description The signed-in account is not staff. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fetchPendingModerationListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listingID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One pending listing and its seller context. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationListingReview"];
+                };
+            };
+            /** @description The signed-in account is not staff. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or no longer pending. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    decidePendingModerationListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listingID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModerationDecision"];
+            };
+        };
+        responses: {
+            /** @description The reviewed listing in its new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description The signed-in account is not staff. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another reviewer already decided this listing. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    listPublicListings: {
+        parameters: {
+            query?: {
+                q?: string;
+                category?: string;
+                city?: string;
+                condition?: "new_with_tags" | "like_new" | "good" | "fair";
+                min_price?: number;
+                max_price?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published listings matching the requested catalogue filters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        listings: components["schemas"]["PublicListingSummary"][];
+                    };
+                };
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    interpretMarketplaceSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceSearchDraft"];
+            };
+        };
+        responses: {
+            /** @description An inspectable AI interpretation and its matching published listings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceSearchResult"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
     fetchPublicListing: {
         parameters: {
             query?: never;
@@ -1081,10 +3372,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Listing"];
+                    "application/json": components["schemas"]["PublicListing"];
                 };
             };
             /** @description Missing or not buyer-visible. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fetchPublicSeller: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public seller identity, verified sales, rating histogram, and published reviews. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicSellerProfile"];
+                };
+            };
+            /** @description Seller not found. */
             404: {
                 headers: {
                     [name: string]: unknown;

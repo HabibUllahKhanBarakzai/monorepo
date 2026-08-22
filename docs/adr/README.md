@@ -14,11 +14,12 @@ Reasoning for these exists only in chat history and should be written up before
 it evaporates:
 
 - **Go for the backend**, over Django and FastAPI. Turns on the ledger's type
-  safety, and on LangGraph forcing a Python service regardless.
+  safety and keeps one application-state owner.
 - **Next.js PWA, web-first**, over the product plan's Android-first
   React Native / Flutter position. WhatsApp being the transactional channel is
   what makes the trade affordable, since push notifications were never load-bearing.
-- **A separate Python service for LangGraph**, rather than a single language.
+- **Go-owned conversational listing intake**, calling model providers directly.
+  Recorded in ADR 0003.
 - **Human-operated back office at MVP** — manual payout batches, disputes
   resolved by a person — with admin tooling read-direct / write-via-API.
 - **Prepaid-only at launch, COD deferred**, if that cut is confirmed.

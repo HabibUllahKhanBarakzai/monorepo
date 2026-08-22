@@ -78,6 +78,7 @@ const routes = {
   auth: renderAuth,
   "seller-onboarding": renderSellerOnboarding,
   checkout: renderCheckout,
+  "payment-redirect": renderPaymentRedirect,
   "order-success": renderOrderSuccess
 };
 
@@ -318,12 +319,117 @@ function renderSellerOnboarding() {
 }
 
 function renderCheckout() {
-  app.innerHTML = `<div class="view checkout-shell"><header class="checkout-top"><a class="wordmark" href="#home"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16V5.5A1.5 1.5 0 0 1 5.5 4H10a4 4 0 0 1 0 8H7"/></svg><span>Preloved</span></a><span class="checkout-safe">${icon("shield")} Secure checkout</span></header><div class="checkout-layout"><form class="checkout-main" id="checkout-form"><section class="checkout-section"><div class="checkout-section-head"><span class="step-number">1</span><h2>Delivery address</h2></div><div class="form-grid"><div class="field-group"><label>First name</label><input class="text-field" value="Habib" required></div><div class="field-group"><label>Last name</label><input class="text-field" value="Khan" required></div><div class="field-group wide"><label>Street address</label><input class="text-field" placeholder="House, street and area" required></div><div class="field-group"><label>City</label><select class="select-field"><option>Lahore</option><option>Karachi</option><option>Islamabad</option></select></div><div class="field-group"><label>Phone for courier</label><input class="text-field mono" value="0300 1234567" required></div></div><p class="field-hint" style="margin:10px 0 0">Your address is shared only with the courier, never with the seller.</p></section><section class="checkout-section"><div class="checkout-section-head"><span class="step-number">2</span><h2>Delivery</h2></div><div class="delivery-options"><label class="choice-tile selected"><input type="radio" name="delivery" checked><span><strong>Standard delivery</strong><small>3–5 days · PKR 250</small></span></label><label class="choice-tile"><input type="radio" name="delivery"><span><strong>Pickup point</strong><small>3–6 days · PKR 180</small></span></label></div></section><section class="checkout-section"><div class="checkout-section-head"><span class="step-number">3</span><h2>Payment</h2></div><div class="delivery-options"><label class="choice-tile selected"><input type="radio" name="payment" checked><span><strong>Card</strong><small>Visa or Mastercard</small></span></label><label class="choice-tile"><input type="radio" name="payment"><span><strong>Mobile wallet</strong><small>JazzCash or Easypaisa</small></span></label></div></section></form><aside class="order-summary"><div class="order-item"><img src="${photos.green}" alt="Crimson Maria B three-piece"><span><strong>Maria B crimson three-piece</strong><small>Medium · Excellent</small><small>Sold by @sarahscloset</small></span></div><div class="order-lines"><div class="order-line"><span>Item</span><span>PKR 12,500</span></div><div class="order-line"><span>Delivery</span><span>PKR 250</span></div><div class="order-line"><span>Buyer protection</span><span>PKR 375</span></div><div class="order-line total"><span>Total</span><span>PKR 13,125</span></div></div><div class="buyer-protection">${icon("shield")}<span>Payment stays protected until you receive the item and confirm it is as described.</span></div><button class="button primary" type="submit" form="checkout-form">Pay PKR 13,125</button></aside></div></div>`;
-  document.querySelector(".checkout-shell")?.insertAdjacentHTML("afterbegin", `<h1 class="sr-only">Secure checkout</h1>`);
-  const paymentOptions = document.querySelector("#checkout-form .checkout-section:last-child .delivery-options");
-  paymentOptions?.insertAdjacentHTML("beforeend", `<label class="choice-tile cod-locked"><input type="radio" name="payment" disabled><span><strong>Cash on delivery · Locked</strong><small>Available after one successful prepaid order</small></span></label>`);
-  paymentOptions?.insertAdjacentHTML("afterend", `<div class="cod-lock-note">${icon("shield")} COD requires a prepaid shipping advance and unlocks through successful delivery history.</div>`);
-  document.querySelector("#checkout-form")?.addEventListener("submit", event => { event.preventDefault(); location.hash = "order-success"; });
+  const protectionFee = Math.round(12500 * .05) + 50;
+  app.innerHTML = `<div class="view checkout-shell">
+    <header class="checkout-top">
+      <a class="wordmark" href="#home"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16V5.5A1.5 1.5 0 0 1 5.5 4H10a4 4 0 0 1 0 8H7"/></svg><span>Preloved</span></a>
+      <div class="checkout-progress" aria-label="Checkout progress"><span class="active">Details</span><i></i><span>Payment</span><i></i><span>Confirmed</span></div>
+      <span class="checkout-safe">${icon("shield")} Secure checkout</span>
+    </header>
+    <main class="checkout-frame">
+      <a class="checkout-back" href="#listing">${icon("arrow-left")} Back to item</a>
+      <div class="checkout-title"><div><p class="eyebrow">Protected purchase</p><h1>Complete your order</h1><p>One-of-one item. It becomes yours after payment is confirmed.</p></div><span class="checkout-reservation">${icon("clock")} Not reserved yet</span></div>
+      <div class="checkout-layout">
+        <form class="checkout-main" id="checkout-form">
+          <section class="checkout-section">
+            <div class="checkout-section-head"><span class="step-number">1</span><div><h2>Where should we deliver?</h2><p>Used by the courier only. The seller never sees this address.</p></div><span class="section-status">Required</span></div>
+            <div class="checkout-address-banner">${icon("map")}<span><strong>Delivering within Pakistan</strong><small>Courier coverage and timing are confirmed before payment.</small></span></div>
+            <div class="form-grid">
+              <div class="field-group"><label for="checkout-first-name">First name</label><input id="checkout-first-name" class="text-field" value="Habib" autocomplete="given-name" required></div>
+              <div class="field-group"><label for="checkout-last-name">Last name</label><input id="checkout-last-name" class="text-field" value="Khan" autocomplete="family-name" required></div>
+              <div class="field-group wide"><label for="checkout-address">House, street and area</label><input id="checkout-address" class="text-field" placeholder="e.g. House 18, Street 4, Gulberg III" autocomplete="street-address" required></div>
+              <div class="field-group"><label for="checkout-city">City</label><select id="checkout-city" class="select-field" autocomplete="address-level2"><option>Lahore</option><option>Karachi</option><option>Islamabad</option><option>Rawalpindi</option><option>Peshawar</option></select></div>
+              <div class="field-group"><label for="checkout-landmark">Nearby landmark <span>Optional</span></label><input id="checkout-landmark" class="text-field" placeholder="Helps the courier find you"></div>
+              <div class="field-group wide"><label for="checkout-phone">Phone for courier</label><div class="checkout-phone"><span>+92</span><input id="checkout-phone" class="text-field mono" value="300 1234567" inputmode="tel" autocomplete="tel" required></div></div>
+            </div>
+          </section>
+          <section class="checkout-section">
+            <div class="checkout-section-head"><span class="step-number">2</span><div><h2>Choose delivery</h2><p>We select a tracked courier based on both cities.</p></div></div>
+            <div class="checkout-option-list">
+              <label class="checkout-option selected"><input type="radio" name="delivery" value="standard" data-delivery-cost="250" checked><span class="option-radio"></span><span class="option-copy"><strong>Home delivery</strong><small>Tracked · estimated 3–5 working days</small></span><span class="option-price">PKR 250</span></label>
+              <label class="checkout-option"><input type="radio" name="delivery" value="pickup" data-delivery-cost="180"><span class="option-radio"></span><span class="option-copy"><strong>Courier pickup point</strong><small>Choose the nearest point after payment · 3–6 days</small></span><span class="option-price">PKR 180</span></label>
+            </div>
+            <div class="checkout-courier-note">${icon("check")} Tracking and a four-digit delivery code will appear in your order.</div>
+          </section>
+          <section class="checkout-section">
+            <div class="checkout-section-head"><span class="step-number">3</span><div><h2>How would you like to pay?</h2><p>Prepaid orders receive full payment protection.</p></div></div>
+            <div class="payment-methods">
+              <label class="payment-method selected"><input type="radio" name="payment" value="card" checked><span class="payment-icon">••••</span><span><strong>Debit or credit card</strong><small>Visa · Mastercard</small></span><span class="option-radio"></span></label>
+              <label class="payment-method"><input type="radio" name="payment" value="wallet"><span class="payment-icon">PK</span><span><strong>Mobile wallet</strong><small>JazzCash · Easypaisa</small></span><span class="option-radio"></span></label>
+              <div class="payment-method locked" aria-disabled="true"><span class="payment-icon">COD</span><span><strong>Cash on delivery</strong><small>Unlocks after one successful prepaid order</small></span><span class="lock-pill">Locked</span></div>
+            </div>
+            <div class="payment-detail payment-handoff" data-payment-detail="card">
+              <span class="handoff-icon">${icon("shield")}</span><span><strong>Card details stay with the payment provider</strong><small>After reviewing this order, you’ll continue to our licensed partner’s secure page to enter your card. Preloved never receives or stores your card number or security code.</small></span>
+            </div>
+            <div class="payment-detail payment-handoff" data-payment-detail="wallet" hidden>
+              <span class="handoff-icon">PK</span><span><strong>Choose your wallet on the provider page</strong><small>You’ll select JazzCash or Easypaisa and authorize payment with the provider. Preloved never asks for your wallet PIN.</small></span>
+            </div>
+            <details class="cod-explainer"><summary>Why is cash on delivery locked?</summary><p>COD creates a high return risk for one-of-one items. It unlocks after one completed prepaid order, then requires the shipping fee in advance. This protects sellers without removing COD permanently.</p></details>
+          </section>
+        </form>
+        <aside class="order-summary">
+          <div class="summary-heading"><span>Order summary</span><a href="#listing">Edit</a></div>
+          <div class="order-item"><img src="${photos.green}" alt="Crimson Maria B three-piece"><span><strong>Maria B crimson three-piece</strong><small>Medium · Excellent</small><small>Sold by @sarahscloset</small></span><strong>PKR 12,500</strong></div>
+          <div class="order-lines"><div class="order-line"><span>Item</span><span>PKR 12,500</span></div><div class="order-line"><span>Delivery</span><span data-delivery-price>PKR 250</span></div><div class="order-line"><span>Buyer protection <button type="button" data-toast="5% of item price + PKR 50">ⓘ</button></span><span>PKR ${protectionFee.toLocaleString("en-PK")}</span></div><div class="order-line total"><span>Total</span><span data-order-total>PKR 13,425</span></div></div>
+          <div class="buyer-protection">${icon("shield")}<span><strong>Your payment stays protected</strong><small>Funds are held by our licensed payment partner. The seller is paid after delivery and your 48-hour inspection window.</small></span></div>
+          <ul class="protection-list"><li>${icon("check")} Full refund if it never arrives</li><li>${icon("check")} Covered if materially not as described</li><li>${icon("check")} Seller never sees your payment details</li></ul>
+          <button class="button primary checkout-pay" type="submit" form="checkout-form" data-pay-button>Continue to secure payment</button>
+          <p class="checkout-consent" data-checkout-consent>You’ll authorize PKR 13,425 on the provider’s hosted page. Returning to Preloved does not mark an unpaid order as paid.</p>
+        </aside>
+      </div>
+    </main>
+  </div>`;
+
+  const updateChoice = (selector, input) => {
+    document.querySelectorAll(selector).forEach(option => option.classList.toggle("selected", option.contains(input)));
+  };
+  const updateTotal = () => {
+    const selected = document.querySelector('input[name="delivery"]:checked');
+    const delivery = Number(selected?.dataset.deliveryCost || 250);
+    const total = 12500 + protectionFee + delivery;
+    document.querySelectorAll("[data-delivery-price]").forEach(el => el.textContent = `PKR ${delivery.toLocaleString("en-PK")}`);
+    document.querySelectorAll("[data-order-total]").forEach(el => el.textContent = `PKR ${total.toLocaleString("en-PK")}`);
+    const consent = document.querySelector("[data-checkout-consent]");
+    if (consent) consent.textContent = `You’ll authorize PKR ${total.toLocaleString("en-PK")} on the provider’s hosted page. Returning to Preloved does not mark an unpaid order as paid.`;
+  };
+  document.querySelectorAll('input[name="delivery"]').forEach(input => input.addEventListener("change", () => { updateChoice(".checkout-option", input); updateTotal(); }));
+  document.querySelectorAll('input[name="payment"]').forEach(input => input.addEventListener("change", () => {
+    updateChoice(".payment-method", input);
+    document.querySelectorAll("[data-payment-detail]").forEach(panel => panel.hidden = panel.dataset.paymentDetail !== input.value);
+  }));
+  document.querySelector("#checkout-form")?.addEventListener("submit", event => {
+    event.preventDefault();
+    state.checkoutPayment = document.querySelector('input[name="payment"]:checked')?.value || "card";
+    const button = document.querySelector("[data-pay-button]");
+    if (button) { button.disabled = true; button.innerHTML = `${icon("clock")} Preparing secure handoff…`; }
+    setTimeout(() => { location.hash = "payment-redirect"; }, 650);
+  });
+}
+
+function renderPaymentRedirect() {
+  const isWallet = state.checkoutPayment === "wallet";
+  const method = isWallet ? "mobile wallet" : "card";
+  app.innerHTML = `<div class="view payment-redirect-shell">
+    <header class="payment-redirect-top"><a class="wordmark" href="#home"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16V5.5A1.5 1.5 0 0 1 5.5 4H10a4 4 0 0 1 0 8H7"/></svg><span>Preloved</span></a><span>${icon("shield")} Secure handoff</span></header>
+    <main class="payment-redirect-card">
+      <span class="redirect-provider-mark">${icon("send")}</span>
+      <p class="eyebrow">Leaving Preloved</p>
+      <h1>Continue with our payment partner</h1>
+      <p>You’ll enter your ${method} details on the provider’s hosted, secure page. Your order stays unpaid until the provider confirms the payment to Preloved.</p>
+      <div class="redirect-order"><span><small>Order PL-1048</small><strong>Maria B crimson three-piece</strong></span><strong>PKR 13,425</strong></div>
+      <div class="redirect-status"><span></span><strong>Payment status</strong><em>Not paid yet</em></div>
+      <ul class="redirect-boundary"><li>${icon("check")} Payment details are entered only with the provider</li><li>${icon("check")} A verified provider notification confirms payment</li><li>${icon("check")} Closing the provider page leaves this order unpaid</li></ul>
+      <button class="button primary" data-provider-continue>Continue to secure provider</button>
+      <button class="button ghost" data-go="checkout">Cancel and return to checkout</button>
+      <p class="prototype-payment-note">Prototype simulation: the next click represents provider authorization and a verified payment callback.</p>
+    </main>
+  </div>`;
+  document.querySelector("[data-provider-continue]")?.addEventListener("click", event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.innerHTML = `${icon("clock")} Waiting for provider confirmation…`;
+    setTimeout(() => { location.hash = "order-success"; }, 850);
+  });
 }
 
 function renderOrderSuccess() {
@@ -552,7 +658,7 @@ function showToast(message) {
 function navigate() {
   const route = location.hash.slice(1).split("?")[0] || "home";
   document.body.classList.toggle("public-view", ["home", "search", "listing", "public-seller"].includes(route));
-  document.body.classList.toggle("auth-view", ["auth", "seller-onboarding", "checkout", "order-success", "tracking", "dispute-status", "review"].includes(route));
+  document.body.classList.toggle("auth-view", ["auth", "seller-onboarding", "checkout", "payment-redirect", "order-success", "tracking", "dispute-status", "review"].includes(route));
   document.body.classList.toggle("seller-view", ["sell", "inventory", "listing-manage", "orders", "order-detail", "fulfilment", "payouts", "payout-setup", "seller-messages", "seller-profile"].includes(route));
   document.body.classList.toggle("member-view", ["saved", "messages", "profile", "offer", "purchases", "inspection", "dispute"].includes(route));
   const sectionTitles = { sell: "Create listing", inventory: "Listings", "listing-manage": "Manage listing", orders: "Orders", "order-detail": "Order PL-1048", fulfilment: "Fulfilment", payouts: "Payouts", "payout-setup": "Payout setup", "seller-messages": "Messages", "seller-profile": "Seller profile" };

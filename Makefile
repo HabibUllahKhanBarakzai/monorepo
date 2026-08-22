@@ -1,10 +1,10 @@
 COMPOSE := docker compose -f infra/local/docker-compose.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help up down logs psql dev test lint fmt tools \
+.PHONY: help up down logs psql dev test lint fmt tools staff-create staff-promote \
         api-run api-test api-lint api-tidy api-generate \
         web-dev web-build web-lint web-verify \
-        ai-dev ai-test ai-lint ai-format ai-verify ai-checkpoint-setup \
+        operations-dev operations-build operations-verify operations-contract \
         e2e e2e-install \
         migrate-up migrate-down migrate-status migrate-new \
         contracts
@@ -30,16 +30,21 @@ psql: ## Open a psql shell against the app database
 # ---- all apps ----------------------------------------------------------------
 
 dev: up ## Run every app against local dependencies
-	@echo "Run each app in its own terminal: make api-run | make web-dev | make ai-dev"
+	@echo "Run each app in its own terminal: make api-run | make web-dev"
 
-test: api-test web-verify ai-test ## Run every test suite
+test: api-test web-verify ## Run every test suite
 
-lint: api-lint web-lint ai-lint ## Lint every app
+lint: api-lint web-lint ## Lint every app
 
 # ---- apps/api (Go) -----------------------------------------------------------
 
-api-run: ## Run the Go API
-	cd apps/api && go run ./cmd/api
+api-run: ## Run the Go API with local-development defaults
+	cd apps/api && \
+		export DATABASE_URL="$${DATABASE_URL:-postgres://preloved:preloved@localhost:5433/preloved?sslmode=disable}" && \
+		goose -dir migrations postgres "$$DATABASE_URL" up && \
+		PRELOVED_ENV="$${PRELOVED_ENV:-development}" \
+		OTP_ECHO="$${OTP_ECHO:-true}" \
+		go run ./cmd/api
 
 api-test: ## Test the Go API
 	cd apps/api && go test ./...
@@ -53,10 +58,25 @@ api-tidy: ## Tidy Go module dependencies
 api-generate: ## Regenerate sqlc query code from migrations/ and queries/
 	cd apps/api && sqlc generate
 
+staff-promote: ## Promote an existing account: make staff-promote phone=03001234567
+	@test -n "$(phone)" || { echo "phone is required"; exit 1; }
+	cd apps/api && \
+		DATABASE_URL="$${DATABASE_URL:-postgres://preloved:preloved@localhost:5433/preloved?sslmode=disable}" \
+		go run ./cmd/staff promote-admin "$(phone)"
+
+staff-create: ## Create an admin account: make staff-create phone=03001234567
+	@test -n "$(phone)" || { echo "phone is required"; exit 1; }
+	cd apps/api && \
+		DATABASE_URL="$${DATABASE_URL:-postgres://preloved:preloved@localhost:5433/preloved?sslmode=disable}" \
+		go run ./cmd/staff create-admin "$(phone)"
+
 # ---- apps/web (Next.js) ------------------------------------------------------
 
-web-dev: ## Run the Next.js dev server
-	cd apps/web && pnpm dev
+web-dev: ## Run the Next.js dev server with local-development defaults
+	cd apps/web && \
+		PRELOVED_API_URL="$${PRELOVED_API_URL:-http://localhost:8080}" \
+		PRELOVED_SHOW_DEV_OTP="$${PRELOVED_SHOW_DEV_OTP:-true}" \
+		pnpm dev
 
 web-build: ## Production build of the web app
 	cd apps/web && pnpm build
@@ -67,25 +87,19 @@ web-lint: ## Lint the web app
 web-verify: ## Format check, design tokens, types, lint and unit tests
 	cd apps/web && pnpm verify
 
-# ---- apps/ai (FastAPI + LangGraph) -------------------------------------------
+# ---- apps/operations (internal React SPA) ------------------------------------
 
-ai-dev: ## Run the AI service with reload
-	cd apps/ai && uv run uvicorn preloved_ai.app:app --reload --port 8001
+operations-dev: ## Run the internal operations portal on port 3100
+	cd apps/operations && pnpm dev
 
-ai-checkpoint-setup: ## Install or upgrade the LangGraph checkpoint schema
-	cd apps/ai && uv run python -m preloved_ai.intake.checkpointing
+operations-build: ## Build the internal operations portal
+	cd apps/operations && pnpm build
 
-ai-test: ## Test the AI service
-	cd apps/ai && uv run pytest
+operations-verify: ## Format, typecheck, lint, test and build the operations portal
+	cd apps/operations && pnpm verify
 
-ai-lint: ## Lint and type-check the AI service
-	cd apps/ai && uv run ruff check . && uv run mypy src
-
-ai-format: ## Format the AI service
-	cd apps/ai && uv run ruff format .
-
-ai-verify: ## Check formatting, lint, types and tests for the AI service
-	cd apps/ai && uv run ruff format --check . && uv run ruff check . && uv run mypy src && uv run pytest
+operations-contract: ## Regenerate operations API types from the Go OpenAPI contract
+	cd apps/operations && pnpm contract
 
 # ---- apps/e2e (Playwright) ---------------------------------------------------
 # Drives the real web app against a real api and a real Postgres. Nothing is
@@ -105,8 +119,7 @@ e2e: ## Run the end-to-end suite against a running stack
 	cd apps/e2e && pnpm test
 
 # ---- database ----------------------------------------------------------------
-# goose owns the app schema. The LangGraph checkpointer manages its own tables
-# in a separate database and is deliberately not covered by these targets.
+# Goose owns the complete application schema, including listing-intake state.
 
 migrate-up: ## Apply pending migrations
 	cd apps/api && goose -dir migrations postgres "$$DATABASE_URL" up

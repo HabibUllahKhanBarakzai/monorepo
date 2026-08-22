@@ -58,10 +58,23 @@ export function looksSubmittable(raw: string): boolean {
 // --- Routing -------------------------------------------------------------------------
 
 /** Why the person is signing up. Carried through the flow as `?next=`. */
-export type SignupIntent = "sell" | "browse";
+export type SignupIntent = "sell" | "browse" | `checkout:${string}` | `offer:${string}`;
 
 export function readIntent(value: string | undefined | null): SignupIntent {
-	return value === "sell" ? "sell" : "browse";
+	if (value === "sell") return "sell";
+	if (
+		value &&
+		/^checkout:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+	) {
+		return value as `checkout:${string}`;
+	}
+	if (
+		value &&
+		/^offer:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+	) {
+		return value as `offer:${string}`;
+	}
+	return "browse";
 }
 
 export type Destination =
@@ -94,13 +107,19 @@ export function planDestination(input: {
 		const path = input.sellerKind ? SELLER_KINDS[input.sellerKind].path : "/sell";
 		return { action: "start_selling", path };
 	}
+	if (input.intent.startsWith("checkout:")) {
+		return { action: "enter_app", path: `/checkout/${input.intent.slice("checkout:".length)}` };
+	}
+	if (input.intent.startsWith("offer:")) {
+		return { action: "enter_app", path: `/items/${input.intent.slice("offer:".length)}?offer=1` };
+	}
 
 	return { action: "enter_app", path: "/" };
 }
 
 /** Append the intent to a path, so it survives a redirect. */
 export function withIntent(path: string, intent: SignupIntent): string {
-	return intent === "sell" ? `${path}?next=sell` : path;
+	return intent === "browse" ? path : `${path}?next=${encodeURIComponent(intent)}`;
 }
 
 // --- Resend cooldown -------------------------------------------------------------------

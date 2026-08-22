@@ -40,9 +40,13 @@ func (s *Service) Categories(ctx context.Context) ([]Category, error) {
 		}
 		category := Category{ID: row.ID, Slug: row.Slug, NameEn: row.NameEn, NameUr: row.NameUr, Fields: []AttributeDefinition{}}
 		for _, field := range fields {
+			var allowedValues []string
+			if err := json.Unmarshal(field.AllowedValues, &allowedValues); err != nil {
+				return nil, fmt.Errorf("decode allowed values for %s: %w", field.Key, err)
+			}
 			category.Fields = append(category.Fields, AttributeDefinition{
-				Key: field.Key, LabelEn: field.LabelEn, LabelUr: field.LabelUr,
-				ValueKind: field.ValueKind, Unit: field.Unit,
+				Key: field.Key, LabelEn: field.LabelEn, LabelUr: field.LabelUr, Question: field.Question,
+				ValueKind: field.ValueKind, AllowedValues: allowedValues, Unit: field.Unit,
 				Scope: AttributeScope(field.ValueScope), Required: field.Required,
 			})
 		}
@@ -79,7 +83,7 @@ func (s *Service) Create(ctx context.Context, sellerUserID uuid.UUID, draft Draf
 		created, err := q.InsertListing(ctx, store.InsertListingParams{
 			SellerUserID: sellerUserID, ProductID: product.ID, Kind: string(draft.Kind),
 			Flaws: draft.Flaws, ConditionGrade: string(draft.Condition),
-			City: draft.City,
+			City: draft.City, CodEnabled: draft.CodEnabled,
 		})
 		if err != nil {
 			return err
@@ -115,6 +119,9 @@ func (s *Service) Update(ctx context.Context, sellerUserID, listingID uuid.UUID,
 			}
 			return err
 		}
+		if Status(current.Status) == StatusPendingModeration {
+			return ErrActionNotAllowed
+		}
 		if current.Version != update.ExpectedVersion {
 			return ErrVersionConflict
 		}
@@ -130,7 +137,7 @@ func (s *Service) Update(ctx context.Context, sellerUserID, listingID uuid.UUID,
 		}
 		_, err = q.UpdateOwnedListing(ctx, store.UpdateOwnedListingParams{
 			Kind: string(update.Kind), Flaws: update.Flaws,
-			ConditionGrade: string(update.Condition), City: update.City,
+			ConditionGrade: string(update.Condition), City: update.City, CodEnabled: update.CodEnabled,
 			ID: listingID, SellerUserID: sellerUserID, ExpectedVersion: update.ExpectedVersion,
 		})
 		if err != nil {
@@ -173,7 +180,57 @@ func (s *Service) FetchPublic(ctx context.Context, listingID uuid.UUID) (Item, e
 		}
 		return Item{}, fmt.Errorf("fetch public listing: %w", err)
 	}
-	return s.hydrate(ctx, publicItemFrom(row))
+	item, err := s.hydrate(ctx, publicItemFrom(row))
+	if err != nil {
+		return Item{}, err
+	}
+	reputation, err := s.db.Read().FetchSellerReputation(ctx, row.SellerUserID)
+	if err != nil {
+		return Item{}, fmt.Errorf("fetch seller reputation: %w", err)
+	}
+	item.Seller.Reputation = SellerReputation{ItemsSold: reputation.ItemsSold, AverageRating: reputation.AverageRating,
+		ReviewCount: reputation.ReviewCount, Histogram: map[int]int64{5: reputation.Rating5, 4: reputation.Rating4, 3: reputation.Rating3, 2: reputation.Rating2, 1: reputation.Rating1}}
+	return item, nil
+}
+
+// ListPublic returns the catalogue projection only. It deliberately excludes
+// seller-private fields and every listing state that cannot be bought.
+func (s *Service) ListPublic(ctx context.Context, filters PublicFilters) ([]PublicSummary, error) {
+	filters.SearchQuery = strings.TrimSpace(filters.SearchQuery)
+	filters.CategorySlug = strings.TrimSpace(filters.CategorySlug)
+	filters.City = strings.TrimSpace(filters.City)
+
+	rows, err := s.db.Read().ListPublicListings(ctx, store.ListPublicListingsParams{
+		SearchQuery:  filters.SearchQuery,
+		CategorySlug: filters.CategorySlug,
+		City:         filters.City,
+		Condition:    string(filters.Condition),
+		MinPricePkr:  filters.MinPricePKR,
+		MaxPricePkr:  filters.MaxPricePKR,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list public listings: %w", err)
+	}
+
+	result := make([]PublicSummary, 0, len(rows))
+	for _, row := range rows {
+		var coverURL *string
+		if row.CoverObjectKey != nil {
+			url := s.resolver.PublicURL(*row.CoverObjectKey)
+			coverURL = &url
+		}
+		var brand *string
+		if value := strings.TrimSpace(row.Brand); value != "" {
+			brand = &value
+		}
+		result = append(result, PublicSummary{
+			ID: row.ID, Title: row.Title, CategorySlug: row.CategorySlug,
+			CategoryNameEn: row.CategoryNameEn, Condition: Condition(row.ConditionGrade),
+			City: row.City, PricePKR: row.PricePkr, Brand: brand,
+			CoverURL: coverURL, PublishedAt: row.PublishedAt.Time,
+		})
+	}
+	return result, nil
 }
 
 func (s *Service) hydrate(ctx context.Context, item Item) (Item, error) {
@@ -204,7 +261,7 @@ func (s *Service) hydrate(ctx context.Context, item Item) (Item, error) {
 	for _, row := range variantRows {
 		variant := Variant{
 			ID: row.ID, Name: row.Name, IsDefault: row.IsDefault,
-			InventoryMode: InventoryMode(row.InventoryMode), PricePaisa: row.PricePaisa,
+			InventoryMode: InventoryMode(row.InventoryMode), PricePKR: row.PricePkr,
 			QuantityTotal: row.QuantityTotal, QuantityAvailable: row.QuantityAvailable,
 			QuantityReserved: row.QuantityReserved, Attributes: []AttributeValue{},
 		}
@@ -238,7 +295,7 @@ func (s *Service) ListOwned(ctx context.Context, sellerUserID uuid.UUID) ([]Summ
 		result = append(result, Summary{
 			ID: row.ID, CategoryNameEn: row.CategoryNameEn, InventoryMode: InventoryMode(row.InventoryMode),
 			QuantityAvailable: row.QuantityAvailable, QuantityTotal: row.QuantityTotal,
-			Status: Status(row.Status), Title: row.Title, PricePaisa: row.PricePaisa,
+			Status: Status(row.Status), Title: row.Title, PricePKR: row.PricePkr,
 			Version: row.Version, CoverURL: coverURL, UpdatedAt: row.UpdatedAt.Time,
 		})
 	}
@@ -489,7 +546,7 @@ func syncVariants(
 				return err
 			}
 			if _, err := q.UpdateListingVariantOffer(ctx, store.UpdateListingVariantOfferParams{
-				PricePaisa: input.PricePaisa, InventoryMode: string(input.InventoryMode),
+				PricePkr: input.PricePKR, InventoryMode: string(input.InventoryMode),
 				QuantityTotal: input.Quantity, QuantityAvailable: input.Quantity - reserved,
 				ListingID: listingID, VariantID: variantID,
 			}); err != nil {
@@ -505,7 +562,7 @@ func syncVariants(
 			variantID = created.ID
 			if _, err := q.InsertListingVariantOffer(ctx, store.InsertListingVariantOfferParams{
 				ListingID: listingID, ProductID: productID, VariantID: variantID,
-				PricePaisa: input.PricePaisa, InventoryMode: string(input.InventoryMode),
+				PricePkr: input.PricePKR, InventoryMode: string(input.InventoryMode),
 				QuantityTotal: input.Quantity, QuantityAvailable: input.Quantity,
 			}); err != nil {
 				return err
@@ -549,7 +606,7 @@ func effectiveVariants(draft Draft) []VariantDraft {
 	}
 	return []VariantDraft{{
 		Name: "", InventoryMode: draft.InventoryMode, Quantity: draft.Quantity,
-		PricePaisa: draft.PricePaisa, Attributes: draft.Attributes,
+		PricePKR: draft.PricePKR, Attributes: draft.Attributes,
 	}}
 }
 
@@ -560,20 +617,28 @@ func itemFrom(row store.FetchOwnedListingRow) Item {
 		Kind: Kind(row.Kind), InventoryMode: InventoryMode(row.InventoryMode), QuantityTotal: row.QuantityTotal,
 		QuantityAvailable: row.QuantityAvailable, QuantityReserved: row.QuantityReserved, Status: Status(row.Status),
 		Title: row.Title, Description: row.Description, Flaws: row.Flaws, Condition: Condition(row.ConditionGrade),
-		PricePaisa: row.PricePaisa, City: row.City, ModerationNote: row.ModerationNote, Version: row.Version,
+		PricePKR: row.PricePkr, City: row.City, CodEnabled: row.CodEnabled, ModerationNote: row.ModerationNote, Version: row.Version,
 		CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time,
 	}
 }
 
 func publicItemFrom(row store.FetchPublicListingRow) Item {
+	handle := ""
+	if row.SellerHandle != nil {
+		handle = *row.SellerHandle
+	}
 	return Item{
 		ID: row.ID, ProductID: row.ProductID, VariantID: row.VariantID, ProductTypeID: row.ProductTypeID,
 		CategoryID: row.CategoryID, CategorySlug: row.CategorySlug, CategoryNameEn: row.CategoryNameEn,
 		Kind: Kind(row.Kind), InventoryMode: InventoryMode(row.InventoryMode), QuantityTotal: row.QuantityTotal,
 		QuantityAvailable: row.QuantityAvailable, QuantityReserved: row.QuantityReserved, Status: Status(row.Status),
 		Title: row.Title, Description: row.Description, Flaws: row.Flaws, Condition: Condition(row.ConditionGrade),
-		PricePaisa: row.PricePaisa, City: row.City, ModerationNote: nil, Version: row.Version,
+		PricePKR: row.PricePkr, City: row.City, CodEnabled: row.CodEnabled, ModerationNote: nil, Version: row.Version,
 		CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time,
+		Seller: &PublicSeller{
+			UserID: row.SellerUserID, Handle: handle, Kind: row.SellerKind,
+			StorefrontName: row.SellerStorefrontName, JoinedAt: row.SellerJoinedAt.Time,
+		},
 	}
 }
 

@@ -12,7 +12,9 @@ const category = {
 			key: "material",
 			label_en: "Fabric",
 			label_ur: "کپڑا",
+			question: "What fabric is it made from?",
 			value_kind: "text",
+			allowed_values: [],
 			scope: "product",
 			required: true,
 			unit: null,
@@ -21,7 +23,9 @@ const category = {
 			key: "pieces",
 			label_en: "Pieces",
 			label_ur: "حصے",
+			question: "How many pieces are included?",
 			value_kind: "integer",
+			allowed_values: [],
 			scope: "product",
 			required: false,
 			unit: null,
@@ -30,7 +34,9 @@ const category = {
 			key: "size",
 			label_en: "Size",
 			label_ur: "سائز",
+			question: "What size is it?",
 			value_kind: "text",
+			allowed_values: [],
 			scope: "variant",
 			required: false,
 			unit: null,
@@ -39,7 +45,7 @@ const category = {
 } satisfies ListingCategory;
 
 describe("planListingDraft", () => {
-	it("pins one-of-one inventory to one and converts rupees to paisa", () => {
+	it("pins one-of-one inventory to one and keeps the whole PKR price", () => {
 		const plan = planListingDraft(
 			{
 				categoryId: category.id,
@@ -61,7 +67,7 @@ describe("planListingDraft", () => {
 		);
 		expect(plan).toMatchObject({
 			quantity: 1,
-			price_paisa: 1_250_000,
+			price_pkr: 12_500,
 			title: "Silk formal suit",
 			attributes: { material: "silk", pieces: 3 },
 		});
@@ -119,11 +125,11 @@ describe("planListingDraft", () => {
 		expect(plan).toMatchObject({
 			inventory_mode: "tracked",
 			quantity: 5,
-			price_paisa: 1_200_000,
+			price_pkr: 12_000,
 			attributes: { material: "silk" },
 			variants: [
-				{ name: "S", quantity: 2, price_paisa: 1_200_000, attributes: { size: "S" } },
-				{ id: "variant-id", name: "M", quantity: 3, price_paisa: 1_300_000, attributes: { size: "M" } },
+				{ name: "S", quantity: 2, price_pkr: 12_000, attributes: { size: "S" } },
+				{ id: "variant-id", name: "M", quantity: 3, price_pkr: 13_000, attributes: { size: "M" } },
 			],
 		});
 	});

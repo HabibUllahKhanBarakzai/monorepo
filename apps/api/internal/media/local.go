@@ -76,6 +76,18 @@ func (s *localStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+func (s *localStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
+	target, err := s.target(key)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.Open(target)
+	if err != nil {
+		return nil, fmt.Errorf("open local media: %w", err)
+	}
+	return file, nil
+}
+
 func (s *localStore) PublicURL(key string) string {
 	return s.baseURL + "/" + escapeObjectKey(key)
 }

@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,8 +39,16 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/config"
 	"github.com/prelovedpk/preloved/apps/api/internal/httpapi"
 	"github.com/prelovedpk/preloved/apps/api/internal/listing"
+	"github.com/prelovedpk/preloved/apps/api/internal/listingintake"
+	"github.com/prelovedpk/preloved/apps/api/internal/marketplacesearch"
 	"github.com/prelovedpk/preloved/apps/api/internal/media"
+	"github.com/prelovedpk/preloved/apps/api/internal/moderation"
+	"github.com/prelovedpk/preloved/apps/api/internal/negotiation"
+	"github.com/prelovedpk/preloved/apps/api/internal/notification"
+	"github.com/prelovedpk/preloved/apps/api/internal/order"
+	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
 	"github.com/prelovedpk/preloved/apps/api/internal/pg"
+	"github.com/prelovedpk/preloved/apps/api/internal/review"
 )
 
 const defaultTestDatabaseURL = "postgres://preloved:preloved@localhost:5433/preloved_test?sslmode=disable"
@@ -87,12 +96,16 @@ func (p *Postbox) Count() int {
 
 // World is one isolated run of the whole system.
 type World struct {
-	T        *testing.T
-	Clock    *clock.Fixed
-	DB       *pg.DB
-	Accounts *account.Service
-	Listings *listing.Service
-	Postbox  *Postbox
+	T             *testing.T
+	Clock         *clock.Fixed
+	DB            *pg.DB
+	Accounts      *account.Service
+	Listings      *listing.Service
+	Orders        *order.Service
+	Offers        *negotiation.Service
+	Notifications *notification.Service
+	Model         *ModelServer
+	Postbox       *Postbox
 
 	server *httptest.Server
 	client *http.Client
@@ -158,10 +171,28 @@ func NewWorld(t *testing.T) *World {
 	}
 	mediaService := media.NewService(db, objectStore)
 	listingService := listing.NewService(db, objectStore)
+	moderationService := moderation.NewService(db, listingService, objectStore)
+	model := openModelServer(t)
+	extractor := listingintake.NewOpenAIExtractor(listingintake.OpenAIConfig{
+		BaseURL: model.BaseURL(), APIKey: "journey-test", Model: "qwen-test",
+		MaxConcurrency: 2, HTTPClient: model.server.Client(),
+	})
+	intakeService := listingintake.NewService(db, objectStore, extractor, fixed, 250*time.Millisecond)
+	searchInterpreter := marketplacesearch.NewOpenAIInterpreter(marketplacesearch.OpenAIConfig{
+		BaseURL: model.BaseURL(), APIKey: "journey-test", Model: "qwen-test",
+		MaxConcurrency: 2, HTTPClient: model.server.Client(),
+	})
+	searchService := marketplacesearch.NewService(listingService, searchInterpreter, 250*time.Millisecond)
+	hub := notification.NewHub()
+	notificationService := notification.NewService(db, hub)
+	orderService := order.NewService(db, fixed, order.NewDemoProvider("http://example.test"), notificationService)
+	paymentTrackingService := paymenttracking.NewService(db, fixed, notificationService)
+	reviewService := review.NewService(db, fixed, notificationService)
+	negotiationService := negotiation.NewService(db, fixed, notificationService)
 
 	cfg := config.Config{Environment: config.Development, WebOrigin: "http://localhost:3000"}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpapi.NewServer(accounts, listingService, mediaService, log, cfg).Routes())
+	server := httptest.NewServer(httpapi.NewServer(accounts, listingService, intakeService, searchService, mediaService, moderationService, negotiationService, notificationService, orderService, paymentTrackingService, reviewService, log, cfg).Routes())
 	t.Cleanup(server.Close)
 
 	jar, err := cookiejar.New(nil)
@@ -176,15 +207,19 @@ func NewWorld(t *testing.T) *World {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
 	return &World{
-		T:        t,
-		Clock:    fixed,
-		DB:       db,
-		Accounts: accounts,
-		Listings: listingService,
-		Postbox:  postbox,
-		server:   server,
-		client:   &http.Client{Jar: jar},
-		sqlDB:    sqlDB,
+		T:             t,
+		Clock:         fixed,
+		DB:            db,
+		Accounts:      accounts,
+		Listings:      listingService,
+		Orders:        orderService,
+		Offers:        negotiationService,
+		Notifications: notificationService,
+		Model:         model,
+		Postbox:       postbox,
+		server:        server,
+		client:        &http.Client{Jar: jar},
+		sqlDB:         sqlDB,
 	}
 }
 
@@ -362,6 +397,33 @@ func (w *World) DoAnonymously(method, path string, body any) Response {
 	return w.send(&http.Client{}, method, path, body)
 }
 
+// CurrentSessionToken captures one actor's authenticated browser session so a
+// journey can switch between independent people without requesting fresh OTPs.
+func (w *World) CurrentSessionToken() string {
+	w.T.Helper()
+	base, err := url.Parse(w.server.URL)
+	if err != nil {
+		w.T.Fatalf("parse test server URL: %v", err)
+	}
+	for _, cookie := range w.client.Jar.Cookies(base) {
+		if cookie.Name == httpapi.SessionCookie {
+			return cookie.Value
+		}
+	}
+	w.T.Fatal("current browser has no session cookie")
+	return ""
+}
+
+// UseSessionToken changes the API driver to another already-authenticated actor.
+func (w *World) UseSessionToken(token string) {
+	w.T.Helper()
+	base, err := url.Parse(w.server.URL)
+	if err != nil {
+		w.T.Fatalf("parse test server URL: %v", err)
+	}
+	w.client.Jar.SetCookies(base, []*http.Cookie{{Name: httpapi.SessionCookie, Value: token, Path: "/"}})
+}
+
 // UploadImage drives the real multipart media boundary as the signed-in seller.
 func (w *World) UploadImage(filename string, content []byte) Response {
 	w.T.Helper()
@@ -399,6 +461,19 @@ func (w *World) SetListingStatus(id, status string) {
 	w.T.Helper()
 	if _, err := w.sqlDB.Exec(`update listings set status = $2 where id = $1`, id, status); err != nil {
 		w.T.Fatalf("set listing status: %v", err)
+	}
+}
+
+// PromoteCurrentUserToAdmin arranges staff authority, which is intentionally
+// unavailable through the public API.
+func (w *World) PromoteCurrentUserToAdmin() {
+	w.T.Helper()
+	response := w.Do(http.MethodGet, "/v1/me", nil)
+	if response.Status != http.StatusOK {
+		w.T.Fatalf("fetch current user before promotion: %d %v", response.Status, response.Body)
+	}
+	if _, err := w.sqlDB.Exec(`update users set staff_role = 'admin' where id = $1`, response.Body["id"]); err != nil {
+		w.T.Fatalf("promote current user: %v", err)
 	}
 }
 

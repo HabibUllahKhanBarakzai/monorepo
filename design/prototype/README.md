@@ -37,6 +37,8 @@ The seller journey starts from **Sell an item**. Use any phone number to demo a 
 
 The buyer journey starts by opening any listing and selecting **Buy now**. Authentication returns to the selected item, then continues through the first-checkout address, delivery, payment, and order-confirmation screens.
 
+For a direct checkout design review, open [http://localhost:4173/#checkout](http://localhost:4173/#checkout). The screen includes responsive desktop/mobile layouts, courier-only address privacy, home and pickup delivery choices, card and mobile-wallet states, deliberately locked COD education, the exact **5% + PKR 50** protection fee, a 48-hour inspection explanation, dynamic totals, and a hosted payment-provider handoff. Payment credentials are never entered into Preloved; only a verified provider notification should confirm the order. The provider screen and callback are simulated in this disposable prototype.
+
 The offer journey starts from **Make an offer** on a listing. Send an offer, preview the seller counteroffer, and accept it into checkout. After purchase, **Profile → My purchases** exposes tracking, the 48-hour inspection decision, evidence-based disputes, and completed-order reviews.
 
 The listing assistant is deterministic for design review: select **Use example description**, answer the follow-up, use the camera button, and review the completed listing. The photo-first path uses five sample evidence photos. No account or application data is read or written.
@@ -49,7 +51,7 @@ The August 2026 sweep reconciled the prototype with `docs/PRODUCT_PLAN.md`. All 
 | --- | --- |
 | Browse and AI search | `#home` → `#search` → `#listing` → `#public-seller` |
 | Offer negotiation | `#listing` → `#offer` → counteroffer → `#checkout` |
-| Protected purchase | `#checkout` → `#order-success` → `#purchases` → `#tracking` |
+| Protected purchase | `#checkout` → `#payment-redirect` → `#order-success` → `#purchases` → `#tracking` |
 | Delivery decision | `#purchases` → `#inspection` → `#review` or `#dispute` → `#dispute-status` |
 | Listing creation | `#sell` → AI questions/photos/review → `#inventory` → `#listing-manage` |
 | Seller fulfilment | `#orders` → `#order-detail` → `#fulfilment` |

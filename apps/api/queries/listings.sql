@@ -17,6 +17,9 @@ returning id, owner_user_id, media_purpose, storage_provider, object_key,
 -- name: FetchMediaAsset :one
 select * from media_assets where id = $1 and deleted_at is null;
 
+-- name: MarkMediaAssetDeleted :exec
+update media_assets set deleted_at = now() where id = @id and deleted_at is null;
+
 -- name: FetchOwnedMediaAssets :many
 select *
 from media_assets
@@ -84,18 +87,18 @@ returning *;
 
 -- name: InsertListing :one
 insert into listings (
-    seller_user_id, product_id, kind, flaws, condition_grade, city
+    seller_user_id, product_id, kind, flaws, condition_grade, city, cod_enabled
 ) values (
-    @seller_user_id, @product_id, @kind, @flaws, @condition_grade, @city
+    @seller_user_id, @product_id, @kind, @flaws, @condition_grade, @city, @cod_enabled
 )
 returning *;
 
 -- name: InsertListingVariantOffer :one
 insert into listing_variant_offers (
-    listing_id, product_id, variant_id, price_paisa,
+    listing_id, product_id, variant_id, price_pkr,
     inventory_mode, quantity_total, quantity_available
 ) values (
-    @listing_id, @product_id, @variant_id, @price_paisa,
+    @listing_id, @product_id, @variant_id, @price_pkr,
     @inventory_mode, @quantity_total, @quantity_available
 )
 returning *;
@@ -115,6 +118,7 @@ set kind = @kind,
     flaws = @flaws,
     condition_grade = @condition_grade,
     city = @city,
+    cod_enabled = @cod_enabled,
     version = version + 1,
     updated_at = now()
 where id = @id
@@ -156,7 +160,7 @@ where product_id = $1 and is_default;
 
 -- name: UpdateListingVariantOffer :one
 update listing_variant_offers
-set price_paisa = @price_paisa,
+set price_pkr = @price_pkr,
     inventory_mode = @inventory_mode,
     quantity_total = @quantity_total,
     quantity_available = @quantity_available,
@@ -226,19 +230,23 @@ where l.id = @id
 returning l.id;
 
 -- name: FetchOwnedListing :one
-select l.id, l.seller_user_id, p.id as product_id, pv.id as variant_id,
+select l.id, l.seller_user_id, p.id as product_id, pv.id as variant_id, l.cod_enabled,
        p.product_type_id, p.category_id, l.kind,
        offer.inventory_mode, offer.quantity_total, offer.quantity_available, offer.quantity_reserved,
        l.status, p.title, p.description, l.flaws, l.condition_grade,
-       offer.price_paisa, l.city, l.moderation_note, l.version,
+       offer.price_pkr, l.city, l.moderation_note, l.version,
        l.submitted_at, l.published_at, l.reserved_at, l.sold_at, l.archived_at,
        l.created_at, l.updated_at,
-       c.slug as category_slug, c.name_en as category_name_en, c.name_ur as category_name_ur
+       c.slug as category_slug, c.name_en as category_name_en, c.name_ur as category_name_ur,
+       u.handle as seller_handle, u.created_at as seller_joined_at,
+       s.kind as seller_kind, s.storefront_name as seller_storefront_name
 from listings l
 join products p on p.id = l.product_id
+join users u on u.id = l.seller_user_id and u.deleted_at is null
+join sellers s on s.user_id = l.seller_user_id
 join product_variants pv on pv.product_id = p.id and pv.is_default
 join lateral (
-    select min(o.price_paisa)::bigint as price_paisa,
+    select min(o.price_pkr)::bigint as price_pkr,
            case when count(*) = 1 and bool_and(o.inventory_mode = 'one_of_one')
                 then 'one_of_one' else 'tracked' end as inventory_mode,
            sum(o.quantity_total)::integer as quantity_total,
@@ -251,19 +259,23 @@ join categories c on c.id = p.category_id
 where l.id = @id and l.seller_user_id = @seller_user_id;
 
 -- name: FetchPublicListing :one
-select l.id, l.seller_user_id, p.id as product_id, pv.id as variant_id,
+select l.id, l.seller_user_id, p.id as product_id, pv.id as variant_id, l.cod_enabled,
        p.product_type_id, p.category_id, l.kind,
        offer.inventory_mode, offer.quantity_total, offer.quantity_available, offer.quantity_reserved,
        l.status, p.title, p.description, l.flaws, l.condition_grade,
-       offer.price_paisa, l.city, l.version,
+       offer.price_pkr, l.city, l.version,
        l.submitted_at, l.published_at, l.reserved_at, l.sold_at, l.archived_at,
        l.created_at, l.updated_at,
-       c.slug as category_slug, c.name_en as category_name_en, c.name_ur as category_name_ur
+       c.slug as category_slug, c.name_en as category_name_en, c.name_ur as category_name_ur,
+       u.handle as seller_handle, u.created_at as seller_joined_at,
+       s.kind as seller_kind, s.storefront_name as seller_storefront_name
 from listings l
 join products p on p.id = l.product_id
+join users u on u.id = l.seller_user_id and u.deleted_at is null
+join sellers s on s.user_id = l.seller_user_id
 join product_variants pv on pv.product_id = p.id and pv.is_default
 join lateral (
-    select min(o.price_paisa)::bigint as price_paisa,
+    select min(o.price_pkr)::bigint as price_pkr,
            case when count(*) = 1 and bool_and(o.inventory_mode = 'one_of_one')
                 then 'one_of_one' else 'tracked' end as inventory_mode,
            sum(o.quantity_total)::integer as quantity_total,
@@ -275,17 +287,68 @@ join lateral (
 join categories c on c.id = p.category_id
 where l.id = $1 and l.status in ('published', 'reserved', 'sold');
 
+-- name: ListPublicListings :many
+select l.id, p.title, c.slug as category_slug, c.name_en as category_name_en,
+       l.condition_grade, l.city, offer.price_pkr, l.published_at,
+       coalesce(brand.value #>> '{}', ''::text)::varchar as brand,
+       cover.object_key as cover_object_key
+from listings l
+join products p on p.id = l.product_id
+join categories c on c.id = p.category_id
+join lateral (
+    select min(o.price_pkr)::bigint as price_pkr
+    from listing_variant_offers o
+    where o.listing_id = l.id and o.active
+) offer on true
+left join attribute_definitions brand_attribute
+    on brand_attribute.key = 'brand'
+left join product_attribute_values brand
+    on brand.product_id = p.id and brand.attribute_id = brand_attribute.id
+left join listing_media first_media
+    on first_media.listing_id = l.id and first_media.sort_order = 0
+left join media_assets cover
+    on cover.id = first_media.media_id and cover.deleted_at is null
+where l.status = 'published'
+  and (@category_slug::text = '' or c.slug = @category_slug::text)
+  and (@city::text = '' or lower(l.city) = lower(@city::text))
+  and (@condition::text = '' or l.condition_grade = @condition::text)
+  and (@min_price_pkr::bigint = 0 or offer.price_pkr >= @min_price_pkr::bigint)
+  and (@max_price_pkr::bigint = 0 or offer.price_pkr <= @max_price_pkr::bigint)
+  and (
+      @search_query::text = ''
+      or p.title ilike '%' || @search_query::text || '%'
+      or c.name_en ilike '%' || @search_query::text || '%'
+      or l.city ilike '%' || @search_query::text || '%'
+      or coalesce(brand.value #>> '{}', '') ilike '%' || @search_query::text || '%'
+      or exists (
+          select 1
+          from product_attribute_values searchable
+          where searchable.product_id = p.id
+            and searchable.value::text ilike '%' || @search_query::text || '%'
+      )
+      or exists (
+          select 1
+          from product_variants searchable_variant
+          join variant_attribute_values searchable
+            on searchable.variant_id = searchable_variant.id
+          where searchable_variant.product_id = p.id
+            and searchable.value::text ilike '%' || @search_query::text || '%'
+      )
+  )
+order by l.published_at desc nulls last, l.id
+limit 100;
+
 -- name: ListOwnedListings :many
 select l.id, p.title, c.name_en as category_name_en,
        offer.inventory_mode, offer.quantity_available, offer.quantity_total,
-       l.status, offer.price_paisa, l.version, l.updated_at,
+       l.status, offer.price_pkr, l.version, l.updated_at,
        cover.id as cover_media_id,
        cover.storage_provider as cover_storage_provider,
        cover.object_key as cover_object_key
 from listings l
 join products p on p.id = l.product_id
 join lateral (
-    select min(o.price_paisa)::bigint as price_paisa,
+    select min(o.price_pkr)::bigint as price_pkr,
            case when count(*) = 1 and bool_and(o.inventory_mode = 'one_of_one')
                 then 'one_of_one' else 'tracked' end as inventory_mode,
            sum(o.quantity_total)::integer as quantity_total,
@@ -298,6 +361,45 @@ left join listing_media first_media on first_media.listing_id = l.id and first_m
 left join media_assets cover on cover.id = first_media.media_id and cover.deleted_at is null
 where l.seller_user_id = $1
 order by l.updated_at desc, l.id;
+
+-- Moderation -----------------------------------------------------------------
+
+-- name: ListPendingModerationListings :many
+select l.id, p.title, c.name_en as category_name_en,
+       offer.price_pkr, l.submitted_at, l.updated_at,
+       u.id as seller_user_id, u.handle as seller_handle,
+       cover.storage_provider as cover_storage_provider,
+       cover.object_key as cover_object_key
+from listings l
+join products p on p.id = l.product_id
+join categories c on c.id = p.category_id
+join users u on u.id = l.seller_user_id and u.deleted_at is null
+join lateral (
+    select min(o.price_pkr)::bigint as price_pkr
+    from listing_variant_offers o
+    where o.listing_id = l.id and o.active
+) offer on true
+left join listing_media first_media on first_media.listing_id = l.id and first_media.sort_order = 0
+left join media_assets cover on cover.id = first_media.media_id and cover.deleted_at is null
+where l.status = 'pending_moderation'
+order by l.submitted_at asc nulls first, l.id
+limit 100;
+
+-- name: FetchPendingModerationContext :one
+select l.seller_user_id, u.handle as seller_handle, l.submitted_at
+from listings l
+join users u on u.id = l.seller_user_id and u.deleted_at is null
+where l.id = $1 and l.status = 'pending_moderation';
+
+-- name: ModeratePendingListing :one
+update listings
+set status = @to_status,
+    moderation_note = @moderation_note,
+    published_at = case when @to_status = 'published' then now() else published_at end,
+    version = version + 1,
+    updated_at = now()
+where id = @id and status = 'pending_moderation'
+returning seller_user_id;
 
 -- name: DeleteProductAttributeValues :exec
 delete from product_attribute_values where product_id = $1;
@@ -344,7 +446,7 @@ order by combined.key;
 
 -- name: ListListingVariants :many
 select pv.id, pv.name, pv.is_default, pv.sort_order,
-       o.price_paisa, o.inventory_mode, o.quantity_total,
+       o.price_pkr, o.inventory_mode, o.quantity_total,
        o.quantity_available, o.quantity_reserved
 from listing_variant_offers o
 join product_variants pv on pv.id = o.variant_id
@@ -388,6 +490,7 @@ with inventory_updated as (
 update listings l
 set status = @to_status,
     submitted_at = case when @to_status = 'pending_moderation' then now() else submitted_at end,
+    moderation_note = case when @to_status = 'pending_moderation' then null else moderation_note end,
     published_at = case when @to_status = 'published' then now() else published_at end,
     reserved_at = case when @to_status = 'reserved' then now() else reserved_at end,
     sold_at = case when @to_status = 'sold' then now() else sold_at end,

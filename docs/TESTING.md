@@ -1,7 +1,7 @@
 # Testing strategy
 
 Preloved is tested **journey-first**. Almost every risk in this product lives in
-a seam — between Postgres, the EMI/PSP, the courier, WhatsApp and the AI service —
+a seam — between Postgres, the EMI/PSP, the courier, WhatsApp and the model provider —
 and none of those seams is provable by unit-testing a function. So the primary
 suite drives whole flows end to end and enumerates their edge cases
 exhaustively rather than representatively.
@@ -73,7 +73,7 @@ sequential steps.
 - Lifecycle: draft → moderation → published → reserved → sold → archived
 - **Every illegal transition rejected** (e.g. sold → published, reserved → draft)
 - Edit while published (allowed), while reserved (blocked), after sold (blocked)
-- **AI service unavailable → falls back to the manual form**, listing still creatable
+- **Model provider unavailable → falls back to the manual form**, listing still creatable
 - AI returns low-confidence fields → surfaced for correction, never silently accepted
 - AI returns a malformed draft → rejected, manual form offered
 - Image upload: oversized file, wrong MIME type, corrupt image, upload abandoned midway
@@ -184,10 +184,12 @@ profile with 3G throttling — that is the device and network the market actuall
 
 # Mechanics
 
-**Fakes.** The PSP, courier, WhatsApp and AI service are faked behind their
+**Fakes.** The PSP, courier and WhatsApp partners are faked behind their
 adapter interfaces, and each fake can be told to time out, duplicate a webhook,
 reorder events, or fail. Nightly runs additionally exercise real PSP and courier
-sandboxes.
+sandboxes. Listing-intake journeys replace only the remote OpenAI-compatible
+HTTP endpoint, so the real Go model adapter, router, authentication and Postgres
+persistence remain in the test.
 
 **Clock.** Injected via `internal/clock`. Journeys advance time rather than
 waiting, which is the only way the 48-hour rules are testable at all.

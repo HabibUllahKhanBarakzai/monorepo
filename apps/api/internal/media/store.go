@@ -21,6 +21,7 @@ type ObjectStore interface {
 	Close() error
 	Provider() string
 	Put(ctx context.Context, objectKey, contentType string, size int64, body io.Reader) error
+	Open(ctx context.Context, objectKey string) (io.ReadCloser, error)
 	Delete(ctx context.Context, objectKey string) error
 	PublicURL(objectKey string) string
 	PublicHandler() http.Handler
@@ -58,6 +59,7 @@ type cloudStore struct {
 	baseURL  string
 	put      func(context.Context, string, string, int64, io.Reader) error
 	delete   func(context.Context, string) error
+	open     func(context.Context, string) (io.ReadCloser, error)
 	close    func() error
 }
 
@@ -76,6 +78,10 @@ func (s *cloudStore) Put(ctx context.Context, key, contentType string, size int6
 
 func (s *cloudStore) Delete(ctx context.Context, key string) error {
 	return s.delete(ctx, s.key(key))
+}
+
+func (s *cloudStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	return s.open(ctx, s.key(key))
 }
 
 func (s *cloudStore) PublicURL(key string) string {
@@ -124,6 +130,13 @@ func openS3Store(ctx context.Context, cfg StoreConfig) (ObjectStore, error) {
 			_, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(cfg.Bucket), Key: aws.String(key)})
 			return err
 		},
+		open: func(ctx context.Context, key string) (io.ReadCloser, error) {
+			result, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(cfg.Bucket), Key: aws.String(key)})
+			if err != nil {
+				return nil, fmt.Errorf("get S3 object: %w", err)
+			}
+			return result.Body, nil
+		},
 		close: func() error { return nil },
 	}, nil
 }
@@ -155,6 +168,7 @@ func openGCSStore(ctx context.Context, cfg StoreConfig) (ObjectStore, error) {
 			return nil
 		},
 		delete: func(ctx context.Context, key string) error { return bucket.Object(key).Delete(ctx) },
+		open:   func(ctx context.Context, key string) (io.ReadCloser, error) { return bucket.Object(key).NewReader(ctx) },
 		close:  client.Close,
 	}, nil
 }

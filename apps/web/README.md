@@ -2,6 +2,10 @@
 
 Buyer and seller PWA, and the SEO surface for listing discovery.
 
+The internal staff interface lives in `apps/operations`. Legacy `/maintenance`
+and `/moderation` URLs redirect there; set `PRELOVED_OPERATIONS_URL` when its
+public origin differs from `http://localhost:3100`.
+
 ## Constraints from the market
 
 These are requirements, not preferences. Product plan §6.1 has the reasoning.
@@ -38,3 +42,13 @@ fresh clone builds without the Go toolchain and CI can detect a stale client.
 Do not hand-write request or response types, and do not edit anything under
 `src/lib/api/` — both drift from the spec, and drift on a payments surface shows
 up as a production bug rather than a compile error.
+
+## Checkout
+
+`/checkout/[listingId]` collects delivery details and displays the API-owned fee
+formula. Submitting creates one idempotent order and follows only a validated
+HTTPS provider URL (localhost HTTP is allowed in development). Payment details
+are never rendered by the Preloved checkout. `/checkout/provider-demo` is a
+development-only stand-in for the future provider-hosted page, and
+`/checkout/return` renders the order status fetched from the API rather than
+trusting return query parameters.

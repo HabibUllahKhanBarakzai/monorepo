@@ -12,9 +12,8 @@ make psql    # shell into the app database
 make down    # stop
 ```
 
-Two databases are created: `preloved` for the app, and `preloved_langgraph` for
-the LangGraph checkpointer, which manages its own tables and must not share a
-migration owner with `apps/api`.
+One `preloved` database stores application and listing-intake state. Goose
+migrations in `apps/api` are its only schema owner.
 
 ## `terraform/`
 
@@ -25,7 +24,7 @@ backend before there is more than one person or machine applying changes.
 
 ## Dockerfiles
 
-Each app owns its own `Dockerfile`, next to the code it builds. All three can use
+Each deployable app owns its own `Dockerfile`, next to the code it builds. Both can use
 their own directory as the build context — the web app has no workspace
 dependency on a sibling package, and its generated API client is committed inside
 `apps/web`, so nothing needs to reach up to the repository root.

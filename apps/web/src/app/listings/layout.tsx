@@ -2,20 +2,23 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentAccount } from "@/app/signup/actions";
 import { Wordmark } from "@/ui/wordmark";
+import { SellerNav } from "./_components/seller-nav";
+import { NotificationBell } from "@/app/_components/notification-bell";
+import { fetchUnreadNotificationCount } from "@/lib/preloved/client.server";
+import { readSessionToken } from "@/lib/preloved/session.server";
 
 export default async function ListingsLayout({ children }: { readonly children: React.ReactNode }) {
 	const account = await currentAccount();
 	if (!account) redirect("/signup?next=listings");
 	if (!account.seller) redirect("/sell");
+	const session = await readSessionToken();
+	const unreadResult = session ? await fetchUnreadNotificationCount(session) : null;
+	const unreadCount = unreadResult?.ok ? unreadResult.data : 0;
 	return (
 		<div className="bg-canvas min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
 			<aside className="border-line bg-sunken hidden border-r p-5 lg:flex lg:flex-col">
 				<Wordmark />
-				<nav className="mt-10 space-y-1">
-					<NavLink href="/listings" label="Listings" active />
-					<NavLink href="/" label="Orders" />
-					<NavLink href="/" label="Payouts" />
-				</nav>
+				<SellerNav />
 				<div className="border-line mt-auto border-t pt-4">
 					<p className="text-ink text-[0.8125rem] font-medium">@{account.handle}</p>
 					<p className="text-ink-subtle mt-0.5 text-[0.75rem]">
@@ -29,34 +32,18 @@ export default async function ListingsLayout({ children }: { readonly children: 
 						<Wordmark />
 					</div>
 					<p className="text-ink-muted hidden text-[0.8125rem] lg:block">Seller workspace</p>
-					<Link
-						href="/listings/new"
-						className="bg-accent hover:bg-accent-hover text-accent-ink rounded-control px-3 py-2 text-[0.8125rem] font-medium transition-colors"
-					>
-						New listing
-					</Link>
+					<div className="flex items-center gap-2">
+						<NotificationBell key={unreadCount} initialUnreadCount={unreadCount} />
+						<Link
+							href="/listings/new"
+							className="bg-accent hover:bg-accent-hover text-accent-ink rounded-control px-3 py-2 text-[0.8125rem] font-medium transition-colors"
+						>
+							New listing
+						</Link>
+					</div>
 				</header>
 				{children}
 			</div>
 		</div>
-	);
-}
-
-function NavLink({
-	href,
-	label,
-	active = false,
-}: {
-	readonly href: string;
-	readonly label: string;
-	readonly active?: boolean;
-}) {
-	return (
-		<Link
-			href={href}
-			className={`rounded-control block px-3 py-2 text-[0.8125rem] ${active ? "bg-surface text-ink" : "text-ink-muted hover:bg-surface hover:text-ink"}`}
-		>
-			{label}
-		</Link>
 	);
 }

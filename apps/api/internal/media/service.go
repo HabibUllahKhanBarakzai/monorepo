@@ -18,7 +18,10 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/validation"
 )
 
-const MaxListingImageBytes int64 = 8 << 20
+const (
+	MaxListingImageBytes      int64 = 8 << 20
+	MaxVerificationImageBytes int64 = 12 << 20
+)
 
 var allowedImageTypes = map[string]string{
 	"image/jpeg": ".jpg",
@@ -45,21 +48,36 @@ type UploadInput struct {
 }
 
 type Service struct {
-	db    *pg.DB
-	store ObjectStore
+	db                *pg.DB
+	store             ObjectStore
+	verificationStore ObjectStore
 }
 
-func NewService(db *pg.DB, objectStore ObjectStore) *Service {
-	return &Service{db: db, store: objectStore}
+func NewService(db *pg.DB, objectStore ObjectStore, verificationStores ...ObjectStore) *Service {
+	verificationStore := objectStore
+	if len(verificationStores) > 0 && verificationStores[0] != nil {
+		verificationStore = verificationStores[0]
+	}
+	return &Service{db: db, store: objectStore, verificationStore: verificationStore}
 }
 
 func (s *Service) PublicHandler() http.Handler { return s.store.PublicHandler() }
 
 // UploadListingImage validates, stores, and records one seller-owned image.
 func (s *Service) UploadListingImage(ctx context.Context, ownerUserID uuid.UUID, input UploadInput) (Asset, error) {
-	if input.Size <= 0 || input.Size > MaxListingImageBytes {
+	return s.uploadImage(ctx, ownerUserID, "listing", "listing", MaxListingImageBytes, s.store, input)
+}
+
+// UploadVerificationImage writes to the private verification store. No public
+// URL is created; operations reads it only through an authenticated API route.
+func (s *Service) UploadVerificationImage(ctx context.Context, ownerUserID uuid.UUID, input UploadInput) (Asset, error) {
+	return s.uploadImage(ctx, ownerUserID, "verification", "cnic", MaxVerificationImageBytes, s.verificationStore, input)
+}
+
+func (s *Service) uploadImage(ctx context.Context, ownerUserID uuid.UUID, purpose, directory string, maxBytes int64, objectStore ObjectStore, input UploadInput) (Asset, error) {
+	if input.Size <= 0 || input.Size > maxBytes {
 		return Asset{}, validation.Invalid{Problems: []validation.Problem{{
-			Field: "file", Code: "file_size", Message: "Choose an image smaller than 8 MB.",
+			Field: "file", Code: "file_size", Message: fmt.Sprintf("Choose an image smaller than %d MB.", maxBytes>>20),
 		}}}
 	}
 	contentType := strings.ToLower(strings.TrimSpace(strings.Split(input.ContentType, ";")[0]))
@@ -96,8 +114,8 @@ func (s *Service) UploadListingImage(ctx context.Context, ownerUserID uuid.UUID,
 	}
 
 	assetID := uuid.New()
-	objectKey := filepath.ToSlash(filepath.Join("listing", ownerUserID.String(), assetID.String()+extension))
-	if err := s.store.Put(ctx, objectKey, contentType, input.Size, input.Body); err != nil {
+	objectKey := filepath.ToSlash(filepath.Join(directory, ownerUserID.String(), assetID.String()+extension))
+	if err := objectStore.Put(ctx, objectKey, contentType, input.Size, input.Body); err != nil {
 		return Asset{}, err
 	}
 
@@ -105,17 +123,53 @@ func (s *Service) UploadListingImage(ctx context.Context, ownerUserID uuid.UUID,
 	err = s.db.Write(ctx, func(q *store.Queries) error {
 		var err error
 		row, err = q.InsertMediaAsset(ctx, store.InsertMediaAssetParams{
-			OwnerUserID: ownerUserID, MediaPurpose: "listing", StorageProvider: s.store.Provider(),
+			OwnerUserID: ownerUserID, MediaPurpose: purpose, StorageProvider: objectStore.Provider(),
 			ObjectKey: objectKey, OriginalFilename: safeFilename(input.Filename, contentType),
 			ContentType: contentType, ByteSize: input.Size, ChecksumSha256: digest.Sum(nil),
 		})
 		return err
 	})
 	if err != nil {
-		deleteErr := s.store.Delete(ctx, objectKey)
+		deleteErr := objectStore.Delete(ctx, objectKey)
 		return Asset{}, errors.Join(fmt.Errorf("record media asset: %w", err), deleteErr)
 	}
-	return assetFrom(row, s.store.PublicURL(row.ObjectKey)), nil
+	publicURL := ""
+	if purpose == "listing" {
+		publicURL = objectStore.PublicURL(row.ObjectKey)
+	}
+	return assetFrom(row, publicURL), nil
+}
+
+func (s *Service) OpenVerificationImage(ctx context.Context, mediaID uuid.UUID) (Asset, io.ReadCloser, error) {
+	row, err := s.db.Read().FetchMediaAsset(ctx, mediaID)
+	if pg.IsNotFound(err) || (err == nil && row.MediaPurpose != "verification") {
+		return Asset{}, nil, pg.ErrNotFound
+	}
+	if err != nil {
+		return Asset{}, nil, err
+	}
+	reader, err := s.verificationStore.Open(ctx, row.ObjectKey)
+	if err != nil {
+		return Asset{}, nil, err
+	}
+	return assetFrom(row, ""), reader, nil
+}
+
+func (s *Service) DeleteVerificationImage(ctx context.Context, mediaID uuid.UUID) error {
+	row, err := s.db.Read().FetchMediaAsset(ctx, mediaID)
+	if pg.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.MediaPurpose != "verification" {
+		return fmt.Errorf("media %s is not a verification image", mediaID)
+	}
+	if err := s.verificationStore.Delete(ctx, row.ObjectKey); err != nil {
+		return err
+	}
+	return s.db.Write(ctx, func(q *store.Queries) error { return q.MarkMediaAssetDeleted(ctx, row.ID) })
 }
 
 func assetFrom(row store.MediaAsset, publicURL string) Asset {

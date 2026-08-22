@@ -71,10 +71,15 @@ func TestSellerCreatesEditsAndSubmitsATrackedInventoryListing(t *testing.T) {
 	if updated.Status != http.StatusOK || updated.Body["title"] != "Edited silk formal suit" {
 		t.Fatalf("update listing returned %d: %v", updated.Status, updated.Body)
 	}
+	body["expected_version"] = updated.Body["version"]
 
 	submitted := world.Do(http.MethodPost, "/v1/me/listings/"+created.Body["id"].(string)+"/actions", map[string]any{"action": "submit"})
 	if submitted.Status != http.StatusOK || submitted.Body["status"] != "pending_moderation" {
 		t.Fatalf("submit listing returned %d: %v", submitted.Status, submitted.Body)
+	}
+	updateDuringReview := world.Do(http.MethodPatch, "/v1/me/listings/"+listingID, body)
+	if updateDuringReview.Status != http.StatusConflict {
+		t.Fatalf("update during review returned %d, want conflict: %v", updateDuringReview.Status, updateDuringReview.Body)
 	}
 	private := world.DoAnonymously(http.MethodGet, "/v1/listings/"+listingID, nil)
 	if private.Status != http.StatusNotFound {
@@ -128,11 +133,11 @@ func TestSellerCreatesAProductWithMultiplePurchasableVariants(t *testing.T) {
 	body["variants"] = []map[string]any{
 		{
 			"name": "Emerald / Small", "inventory_mode": "tracked", "quantity": 3,
-			"price_paisa": 1250000, "attributes": map[string]any{"color": "emerald", "size": "S"},
+			"price_pkr": 12500, "attributes": map[string]any{"color": "emerald", "size": "S"},
 		},
 		{
 			"name": "Emerald / Medium", "inventory_mode": "tracked", "quantity": 5,
-			"price_paisa": 1300000, "attributes": map[string]any{"color": "emerald", "size": "M"},
+			"price_pkr": 13000, "attributes": map[string]any{"color": "emerald", "size": "M"},
 		},
 	}
 
@@ -221,7 +226,7 @@ func validListingBody(categoryID string, mediaIDs []string) map[string]any {
 	return map[string]any{
 		"category_id": categoryID, "kind": "single", "inventory_mode": "tracked", "quantity": 12,
 		"title": "Silk formal suit", "description": "A detailed description of this beautiful formal outfit.",
-		"flaws": "None noticed", "condition": "like_new", "price_paisa": 1250000, "city": "lahore",
+		"flaws": "None noticed", "condition": "like_new", "price_pkr": 12500, "city": "lahore",
 		"media_ids": mediaIDs, "attributes": map[string]any{"construction": "stitched", "material": "silk", "color": "emerald"},
 	}
 }

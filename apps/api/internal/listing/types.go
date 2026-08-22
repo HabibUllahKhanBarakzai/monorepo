@@ -56,8 +56,9 @@ type Draft struct {
 	Description   string
 	Flaws         string
 	Condition     Condition
-	PricePaisa    int64
+	PricePKR      int64
 	City          string
+	CodEnabled    bool
 	MediaIDs      []uuid.UUID
 	Attributes    map[string]json.RawMessage
 	Variants      []VariantDraft
@@ -68,7 +69,7 @@ type VariantDraft struct {
 	Name          string
 	InventoryMode InventoryMode
 	Quantity      int32
-	PricePaisa    int64
+	PricePKR      int64
 	Attributes    map[string]json.RawMessage
 }
 
@@ -86,13 +87,15 @@ type Category struct {
 }
 
 type AttributeDefinition struct {
-	Key       string
-	LabelEn   string
-	LabelUr   string
-	ValueKind string
-	Unit      *string
-	Scope     AttributeScope
-	Required  bool
+	Key           string
+	LabelEn       string
+	LabelUr       string
+	Question      string
+	ValueKind     string
+	AllowedValues []string
+	Unit          *string
+	Scope         AttributeScope
+	Required      bool
 }
 
 type AttributeValue struct {
@@ -129,8 +132,9 @@ type Item struct {
 	Description       string
 	Flaws             string
 	Condition         Condition
-	PricePaisa        int64
+	PricePKR          int64
 	City              string
+	CodEnabled        bool
 	ModerationNote    *string
 	Version           int32
 	Media             []Medium
@@ -138,6 +142,45 @@ type Item struct {
 	Variants          []Variant
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	Seller            *PublicSeller
+}
+
+type PublicSeller struct {
+	UserID         uuid.UUID
+	Handle         string
+	Kind           string
+	StorefrontName *string
+	JoinedAt       time.Time
+	Reputation     SellerReputation
+}
+
+type SellerReputation struct {
+	ItemsSold     int64
+	AverageRating float64
+	ReviewCount   int64
+	Histogram     map[int]int64
+}
+
+type PublicFilters struct {
+	SearchQuery  string
+	CategorySlug string
+	City         string
+	Condition    Condition
+	MinPricePKR  int64
+	MaxPricePKR  int64
+}
+
+type PublicSummary struct {
+	ID             uuid.UUID
+	Title          string
+	CategorySlug   string
+	CategoryNameEn string
+	Condition      Condition
+	City           string
+	PricePKR       int64
+	Brand          *string
+	CoverURL       *string
+	PublishedAt    time.Time
 }
 
 type Variant struct {
@@ -148,7 +191,7 @@ type Variant struct {
 	QuantityTotal     int32
 	QuantityAvailable int32
 	QuantityReserved  int32
-	PricePaisa        int64
+	PricePKR          int64
 	Attributes        []AttributeValue
 }
 
@@ -160,7 +203,7 @@ type Summary struct {
 	QuantityTotal     int32
 	Status            Status
 	Title             string
-	PricePaisa        int64
+	PricePKR          int64
 	Version           int32
 	CoverURL          *string
 	UpdatedAt         time.Time

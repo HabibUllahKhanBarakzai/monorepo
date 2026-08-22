@@ -73,6 +73,7 @@ function snapshotFrom(form: FormData): ListingFormSnapshot {
 		condition: String(form.get("condition") ?? ""),
 		priceRupees: String(form.get("price_rupees") ?? ""),
 		city: String(form.get("city") ?? ""),
+		codEnabled: form.get("cod_enabled") === "true",
 		photos: mediaIds.map((id, index) => ({ id, url: mediaUrls[index] ?? "" })).filter((photo) => photo.url),
 		attributes,
 		hasVariants: form.get("has_variants") === "true",
@@ -90,7 +91,11 @@ export async function transitionListing(form: FormData): Promise<void> {
 	const id = String(form.get("listing_id") ?? "");
 	const action = String(form.get("action") ?? "") as "submit" | "pause" | "resume" | "mark_sold" | "archive";
 	const result = await actOnListing(session, id, action);
-	if (!result.ok) redirect(`/listings/${id}/edit?action_error=1`);
+	if (!result.ok) {
+		const reason = result.error.type === "invalid" ? "requirements" : "state";
+		redirect(`/listings/${id}/edit?action_error=${reason}`);
+	}
 	revalidatePath("/listings");
 	revalidatePath(`/listings/${id}/edit`);
+	redirect(`/listings/${id}/edit${action === "submit" ? "?submitted=1" : ""}`);
 }

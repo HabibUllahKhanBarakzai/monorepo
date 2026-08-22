@@ -18,6 +18,7 @@ export interface RawListingForm {
 	readonly condition: string;
 	readonly priceRupees: string;
 	readonly city: string;
+	readonly codEnabled?: boolean;
 	readonly mediaIds: readonly string[];
 	readonly attributes: Readonly<Record<string, string>>;
 	readonly hasVariants: boolean;
@@ -45,7 +46,7 @@ export function planListingDraft(
 		if (!plannedVariants || plannedVariants.length < 2) return null;
 		variants = plannedVariants;
 	}
-	const plannedPrice = variants ? Math.min(...variants.map((variant) => variant.price_paisa)) : price * 100;
+	const plannedPrice = variants ? Math.min(...variants.map((variant) => variant.price_pkr)) : price;
 	const plannedQuantity = variants
 		? variants.reduce((total, variant) => total + variant.quantity, 0)
 		: quantity;
@@ -59,8 +60,9 @@ export function planListingDraft(
 		description: raw.description.trim(),
 		flaws: raw.flaws.trim(),
 		condition: isCondition(raw.condition) ? raw.condition : "good",
-		price_paisa: Math.round(plannedPrice),
+		price_pkr: Math.round(plannedPrice),
 		city: raw.city,
+		cod_enabled: raw.codEnabled ?? true,
 		media_ids: [...raw.mediaIds],
 		attributes,
 		variants,
@@ -88,7 +90,7 @@ function planVariants(
 			name: name || `Option ${index + 1}`,
 			inventory_mode: "tracked",
 			quantity,
-			price_paisa: Math.round(price * 100),
+			price_pkr: Math.round(price),
 			attributes,
 		});
 	}

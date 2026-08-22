@@ -13,6 +13,18 @@ select *
 from users
 where id = $1;
 
+-- name: UserIsAdmin :one
+select exists(
+    select 1 from users
+    where id = $1 and staff_role = 'admin' and deleted_at is null
+) as is_admin;
+
+-- name: PromoteUserToAdmin :one
+update users
+set staff_role = 'admin', updated_at = now()
+where phone = $1 and deleted_at is null
+returning *;
+
 -- name: InsertUser :one
 insert into users (phone, locale)
 values ($1, $2)
@@ -58,7 +70,12 @@ select sqlc.embed(u),
        s.created_at                       as seller_created_at,
        coalesce(c.state, 'not_submitted') as cnic_state,
        c.rejection_reason                 as cnic_rejection_reason,
-       c.cnic_last4                       as cnic_last4
+       c.cnic_last4                       as cnic_last4,
+       (select count(*)::bigint
+          from orders o
+         where o.buyer_user_id = u.id
+           and o.status = 'completed'
+           and o.payment_method in ('card', 'wallet')) as completed_prepaid_orders
 from users u
          left join sellers s on s.user_id = u.id
          left join cnic_verifications c on c.user_id = u.id
@@ -66,8 +83,8 @@ where u.id = $1
   and u.deleted_at is null;
 
 -- name: InsertSeller :one
--- Solo and boutique differ only in the storefront columns. COD is off and the
--- ceiling is zero for both: it unlocks after one delivered prepaid order.
+-- Solo and boutique differ only in the storefront columns. Buyer eligibility
+-- remains gated by prepaid history; seller COD policy has a conservative default.
 insert into sellers (user_id, kind, city,
                      replica_policy_accepted_at,
                      condition_disclosure_accepted_at,

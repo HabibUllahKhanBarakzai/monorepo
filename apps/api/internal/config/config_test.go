@@ -25,8 +25,17 @@ func TestDecodeAppliesDevelopmentDefaults(t *testing.T) {
 	if cfg.MediaPublicBaseURL != "http://localhost:8080/media" {
 		t.Fatalf("media public URL = %q", cfg.MediaPublicBaseURL)
 	}
+	if cfg.VerificationStorage != "local" || cfg.VerificationLocalRoot != "var/verification" {
+		t.Fatalf("private verification storage = %q/%q", cfg.VerificationStorage, cfg.VerificationLocalRoot)
+	}
+	if cfg.AIProvider != "ollama" || cfg.AIModel != "qwen3-vl:4b-instruct" || cfg.AITimeout != 30*time.Second {
+		t.Fatalf("development AI = %q/%q (%s)", cfg.AIProvider, cfg.AIModel, cfg.AITimeout)
+	}
 	if cfg.ReadDatabaseURL != cfg.DatabaseURL {
 		t.Fatalf("read database = %q, want writer", cfg.ReadDatabaseURL)
+	}
+	if cfg.RedisURL != "redis://localhost:6380/0" {
+		t.Fatalf("redis URL = %q", cfg.RedisURL)
 	}
 	if len(cfg.OtpPepper) == 0 {
 		t.Fatal("development OTP pepper was not supplied")
@@ -98,6 +107,9 @@ func TestDecodeKeepsProductionSafetyGates(t *testing.T) {
 	source.Set(keyEnvironment, string(Production))
 	source.Set(keyOtpPepper, "short")
 	source.Set(keyEchoOtpCode, true)
+	source.Set(keyAIProvider, "dashscope")
+	source.Set(keyAIAPIKey, "test-key")
+	source.Set(keyAIBaseURL, "https://example.test/v1")
 
 	_, err := decode(source)
 	if err == nil || !strings.Contains(err.Error(), "OTP_PEPPER") {
@@ -108,6 +120,21 @@ func TestDecodeKeepsProductionSafetyGates(t *testing.T) {
 	_, err = decode(source)
 	if err == nil || !strings.Contains(err.Error(), "OTP_ECHO") {
 		t.Fatalf("production OTP echo error = %v", err)
+	}
+}
+
+func TestDecodeKeepsProductionAIWithinTenSeconds(t *testing.T) {
+	source := configuredSource(t)
+	source.Set(keyEnvironment, string(Production))
+	source.Set(keyOtpPepper, strings.Repeat("p", 32))
+	source.Set(keyAIProvider, "dashscope")
+	source.Set(keyAIAPIKey, "test-key")
+	source.Set(keyAIBaseURL, "https://example.test/v1")
+	source.Set(keyAITimeout, "30s")
+
+	_, err := decode(source)
+	if err == nil || !strings.Contains(err.Error(), "at most 10s") {
+		t.Fatalf("production AI timeout error = %v", err)
 	}
 }
 

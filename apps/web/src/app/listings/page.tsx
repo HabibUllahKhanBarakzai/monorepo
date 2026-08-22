@@ -73,7 +73,7 @@ export default async function ListingsPage() {
 										: `${item.quantity_available} / ${item.quantity_total}`}
 								</p>
 								<p className="text-ink text-right font-mono text-[0.8125rem]">
-									PKR {(item.price_paisa / 100).toLocaleString("en-PK")}
+									PKR {item.price_pkr.toLocaleString("en-PK")}
 								</p>
 							</Link>
 						))}
