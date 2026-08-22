@@ -10,7 +10,7 @@ sandbox without being edited.
 ```
 infra/terraform/
 ├── root.hcl                    # backend + provider generation, included by every unit
-├── bootstrap/                  # run once per account, local state, creates the state bucket
+├── bootstrap/                  # run once per account: budget alert + state bucket
 ├── modules/                    # plain Terraform. No Terragrunt, no account knowledge.
 │   └── project-services/
 ├── _envcommon/                 # one definition of each component, shared by all accounts
@@ -42,9 +42,17 @@ thing.
 ## Prerequisites
 
 Already installed on this machine: Terraform 1.5.7, Terragrunt 0.89.3,
-gcloud 581. You also need a GCP project that exists and has billing attached —
-project creation needs organisation-level permissions and is deliberately
-outside this setup's remit.
+gcloud 581. You also need a GCP project that exists and has billing attached.
+
+Project creation is the one step left outside Terraform. It needs
+organisation-level permissions that a project-scoped setup should not hold, and
+putting it here would mean the state describing a project lived in a bucket
+inside that same project. One command, once:
+
+```sh
+gcloud projects create preloved-prod --organization=<ORG_ID>
+gcloud billing projects link preloved-prod --billing-account=<BILLING_ACCOUNT_ID>
+```
 
 ```sh
 gcloud auth login
@@ -61,7 +69,7 @@ is the bottom of the chicken-and-egg and the only step that is not Terraform:
 gcloud services enable cloudresourcemanager.googleapis.com --project preloved-prod
 ```
 
-**2. Bootstrap.** Creates the state bucket, versioned and locked down:
+**2. Bootstrap.** Creates the budget alert and the state bucket:
 
 ```sh
 cd infra/terraform/bootstrap
@@ -69,6 +77,16 @@ cp terraform.tfvars.example terraform.tfvars   # edit project_id and bucket name
 terraform init
 terraform apply
 ```
+
+The budget comes first on purpose. It is created before anything billable
+exists, in code rather than by hand, so a new account inherits the alert instead
+of depending on somebody remembering to add one.
+
+Worth being clear about what it is: **an alert, not a cap.** GCP keeps serving
+past the threshold. Nothing in this repository can prevent a large bill — it can
+only make sure you hear about one early. Alerts email the billing account's
+admins at 50%, 90% and 100% of actual spend, and once more when the forecast
+says the month is on track to exceed it.
 
 **3. Copy the account's name and bucket into its `account.hcl`,** using the
 `state_bucket` output from step 2.
@@ -124,6 +142,8 @@ terragrunt hcl validate
   should not switch off something a resource this code cannot see depends on.
 - **The state bucket has `prevent_destroy`.** It is the record of everything
   that exists; an accidental destroy should not take it along.
+- **The budget is scoped to one project**, not the whole billing account, so a
+  second account sharing that billing account gets its own separate alert.
 - **Labels on everything.** They are what makes the billing console answer
   "what is costing money" rather than only "how much".
 - **`terraform.tfvars` is gitignored, `terraform.tfvars.example` is not.** The
