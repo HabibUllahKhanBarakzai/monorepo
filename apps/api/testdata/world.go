@@ -47,6 +47,7 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/notification"
 	"github.com/prelovedpk/preloved/apps/api/internal/order"
 	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
+	"github.com/prelovedpk/preloved/apps/api/internal/payoutdestination"
 	"github.com/prelovedpk/preloved/apps/api/internal/pg"
 	"github.com/prelovedpk/preloved/apps/api/internal/review"
 )
@@ -189,10 +190,11 @@ func NewWorld(t *testing.T) *World {
 	paymentTrackingService := paymenttracking.NewService(db, fixed, notificationService)
 	reviewService := review.NewService(db, fixed, notificationService)
 	negotiationService := negotiation.NewService(db, fixed, notificationService)
+	payoutDestinations := payoutdestination.NewService(db)
 
 	cfg := config.Config{Environment: config.Development, WebOrigin: "http://localhost:3000"}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpapi.NewServer(accounts, listingService, intakeService, searchService, mediaService, moderationService, negotiationService, notificationService, orderService, paymentTrackingService, reviewService, log, cfg).Routes())
+	server := httptest.NewServer(httpapi.NewServer(accounts, listingService, intakeService, searchService, mediaService, moderationService, negotiationService, notificationService, orderService, paymentTrackingService, reviewService, payoutDestinations, log, cfg).Routes())
 	t.Cleanup(server.Close)
 
 	jar, err := cookiejar.New(nil)
@@ -340,7 +342,7 @@ func truncate(ctx context.Context, url string) error {
 	defer func() { _ = sqlDB.Close() }()
 
 	_, err = sqlDB.ExecContext(ctx, `
-		truncate sessions, otp_challenges, cnic_verifications,
+		truncate sessions, otp_challenges, cnic_verifications, payout_destinations,
 		         ledger_accounts, sellers, users, rate_limit_counters
 		restart identity cascade`)
 	return err
@@ -565,4 +567,24 @@ func BoutiqueRegistration(name, slug string) map[string]any {
 	registration["fbr_status"] = "filer"
 	registration["storefront"] = map[string]any{"name": name, "slug": slug}
 	return registration
+}
+
+// BankDestination is a valid bank payout destination, ready to be mutated by a
+// test that wants exactly one thing wrong with it. The IBAN is checksum-valid.
+func BankDestination() map[string]any {
+	return map[string]any{
+		"kind":                "bank",
+		"account_holder_name": "Sana Riaz",
+		"account_identifier":  "PK36SCBL0000001123456702",
+		"bank_name":           "Standard Chartered",
+	}
+}
+
+// WalletDestination is a valid JazzCash destination.
+func WalletDestination() map[string]any {
+	return map[string]any{
+		"kind":                "jazzcash",
+		"account_holder_name": "Sana Riaz",
+		"account_identifier":  "0300 1234567",
+	}
 }

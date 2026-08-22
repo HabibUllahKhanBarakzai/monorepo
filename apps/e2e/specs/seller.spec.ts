@@ -50,7 +50,7 @@ test("a new seller is told what is not unlocked yet", async ({ page }) => {
 	// cannot withdraw needs to know that now, not on her first payout Friday.
 	await expect(page.getByText("Cash on delivery")).toBeVisible();
 	await expect(page.getByText(/after your first prepaid order is delivered/i)).toBeVisible();
-	await expect(page.getByText(/CNIC and payout details after your first sale/i)).toBeVisible();
+	await expect(page.getByText(/payout details after your first sale/i)).toBeVisible();
 });
 
 test("every unaccepted term is reported at once", async ({ page }) => {

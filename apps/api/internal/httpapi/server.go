@@ -27,6 +27,7 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/notification"
 	"github.com/prelovedpk/preloved/apps/api/internal/order"
 	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
+	"github.com/prelovedpk/preloved/apps/api/internal/payoutdestination"
 	"github.com/prelovedpk/preloved/apps/api/internal/review"
 )
 
@@ -46,12 +47,13 @@ type Server struct {
 	orders             *order.Service
 	payments           *paymenttracking.Service
 	transactionReviews *review.Service
+	payoutDestinations *payoutdestination.Service
 	log                *slog.Logger
 	cfg                config.Config
 }
 
-func NewServer(accounts *account.Service, listings *listing.Service, intake *listingintake.Service, search *marketplacesearch.Service, media *media.Service, listingReviews *moderation.Service, offers *negotiation.Service, notifications *notification.Service, orders *order.Service, payments *paymenttracking.Service, transactionReviews *review.Service, log *slog.Logger, cfg config.Config) *Server {
-	return &Server{accounts: accounts, listings: listings, intake: intake, search: search, media: media, reviews: listingReviews, offers: offers, notifications: notifications, orders: orders, payments: payments, transactionReviews: transactionReviews, log: log, cfg: cfg}
+func NewServer(accounts *account.Service, listings *listing.Service, intake *listingintake.Service, search *marketplacesearch.Service, media *media.Service, listingReviews *moderation.Service, offers *negotiation.Service, notifications *notification.Service, orders *order.Service, payments *paymenttracking.Service, transactionReviews *review.Service, payoutDestinations *payoutdestination.Service, log *slog.Logger, cfg config.Config) *Server {
+	return &Server{accounts: accounts, listings: listings, intake: intake, search: search, media: media, reviews: listingReviews, offers: offers, notifications: notifications, orders: orders, payments: payments, transactionReviews: transactionReviews, payoutDestinations: payoutDestinations, log: log, cfg: cfg}
 }
 
 func (s *Server) Routes() http.Handler {
@@ -123,6 +125,9 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/me/seller/orders/{orderID}", s.actOnSellerOrder)
 			r.Get("/me/seller/payments", s.fetchSellerPayments)
 			r.Post("/me/seller/payouts", s.requestSellerPayout)
+			r.Get("/me/payout-readiness", s.fetchPayoutReadiness)
+			r.Get("/me/payout-destination", s.fetchPayoutDestination)
+			r.Put("/me/payout-destination", s.setPayoutDestination)
 			r.Get("/maintenance/orders", s.listMaintenanceOrders)
 			r.Get("/maintenance/orders/{orderID}", s.fetchMaintenanceOrder)
 			r.Post("/maintenance/orders/{orderID}", s.actOnMaintenanceOrder)
@@ -367,7 +372,7 @@ func (s *Server) allowWebOrigin(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 		}
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 			w.WriteHeader(http.StatusNoContent)
 			return

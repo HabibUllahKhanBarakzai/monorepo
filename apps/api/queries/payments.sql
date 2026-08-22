@@ -26,8 +26,16 @@ select
     coalesce((select sum(p.amount_paisa) from seller_payouts p where p.seller_user_id = sqlc.arg(seller_user_id) and p.status = 'paid'), 0)::bigint as paid_paisa;
 
 -- name: InsertSellerPayout :one
-insert into seller_payouts (seller_user_id, amount_paisa)
-values (@seller_user_id, @amount_paisa)
+-- The destination is snapshotted, not referenced. A seller who edits their bank
+-- details after requesting a payout must not be able to redirect the transfer
+-- operations is already holding in its queue.
+insert into seller_payouts (
+    seller_user_id, amount_paisa, destination_kind, destination_account_holder,
+    destination_account_identifier, destination_bank_name, destination_masked_identifier
+) values (
+    @seller_user_id, @amount_paisa, @destination_kind, @destination_account_holder,
+    @destination_account_identifier, @destination_bank_name, @destination_masked_identifier
+)
 returning *;
 
 -- name: ListSellerPayouts :many
@@ -76,3 +84,16 @@ where id = @id and status in ('pending', 'failed') returning *;
 update buyer_refunds set status = 'failed', note = @note,
     processed_at = @processed_at, processed_by = @processed_by, updated_at = now()
 where id = @id and status = 'pending' returning *;
+
+-- name: FetchSellerPayoutGate :one
+-- What RequestPayout has to know inside its own transaction: the full
+-- destination to snapshot onto the payout, or nothing if the seller has not set
+-- one yet. Left-joined from sellers so a non-seller is a no-row result.
+select d.kind                as destination_kind,
+       d.account_holder_name as destination_account_holder,
+       d.account_identifier  as destination_account_identifier,
+       d.bank_name           as destination_bank_name,
+       d.masked_identifier   as destination_masked_identifier
+from sellers s
+         left join payout_destinations d on d.seller_user_id = s.user_id
+where s.user_id = @seller_user_id;

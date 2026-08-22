@@ -30,7 +30,15 @@ test("a buyer signs up with a phone number and a handle", async ({ page }) => {
 	await signUp(page, phone, uniqueHandle("sana", seed));
 
 	await expect(page).toHaveURL("/");
-	await expect(page.getByText(`@sana.${seed}`)).toBeVisible();
+	// Signed in: the header stops offering a way in and starts offering the
+	// account's own destinations.
+	const accountNav = page.getByRole("navigation", { name: "Account" });
+	await expect(accountNav.getByRole("link", { name: "Offers" })).toBeVisible();
+	await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+	// The handle chip is desktop-only (`hidden md:block`), so assert that it is
+	// rendered rather than that it is on screen. Asserting visibility here passes
+	// on a laptop and fails on the phone most people actually use.
+	await expect(page.getByText(`@sana.${seed}`)).toHaveCount(1);
 });
 
 test("the code screen never shows the full number", async ({ page }) => {

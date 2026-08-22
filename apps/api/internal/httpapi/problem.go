@@ -9,11 +9,13 @@ import (
 	"github.com/prelovedpk/preloved/apps/api/internal/account"
 	"github.com/prelovedpk/preloved/apps/api/internal/listing"
 	"github.com/prelovedpk/preloved/apps/api/internal/listingintake"
+	"github.com/prelovedpk/preloved/apps/api/internal/media"
 	"github.com/prelovedpk/preloved/apps/api/internal/moderation"
 	"github.com/prelovedpk/preloved/apps/api/internal/negotiation"
 	"github.com/prelovedpk/preloved/apps/api/internal/notification"
 	"github.com/prelovedpk/preloved/apps/api/internal/order"
 	"github.com/prelovedpk/preloved/apps/api/internal/paymenttracking"
+	"github.com/prelovedpk/preloved/apps/api/internal/payoutdestination"
 	"github.com/prelovedpk/preloved/apps/api/internal/review"
 	"github.com/prelovedpk/preloved/apps/api/internal/validation"
 )
@@ -171,6 +173,18 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 	case errors.Is(err, paymenttracking.ErrInsufficientEarnings):
 		writeProblem(w, problem{Type: "https://preloved.pk/problems/insufficient-earnings", Title: "That amount is not available", Status: http.StatusConflict, Detail: "Refresh your earnings before requesting a payout."})
+
+	case errors.Is(err, paymenttracking.ErrPayoutDestinationMissing):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/payout-destination-missing", Title: "Add a payout destination first", Status: http.StatusConflict, Detail: "Tell us where to send the money before requesting a payout."})
+
+	case errors.Is(err, payoutdestination.ErrNotSeller):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-a-seller", Title: "Start selling first", Status: http.StatusForbidden})
+
+	case errors.Is(err, payoutdestination.ErrNotSet):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "No payout destination yet", Status: http.StatusNotFound, Detail: "Add one before requesting a payout."})
+
+	case errors.Is(err, media.ErrNotFound):
+		writeProblem(w, problem{Type: "https://preloved.pk/problems/not-found", Title: "Image not found", Status: http.StatusNotFound})
 
 	case errors.Is(err, paymenttracking.ErrActionNotAllowed):
 		writeProblem(w, problem{Type: "https://preloved.pk/problems/payment-action-not-allowed", Title: "That payment action is not available", Status: http.StatusConflict})

@@ -16,7 +16,22 @@ var (
 	ErrNotFound             = errors.New("manual payment not found")
 	ErrActionNotAllowed     = errors.New("manual payment action not allowed")
 	ErrInsufficientEarnings = errors.New("insufficient available earnings")
+	// ErrPayoutDestinationMissing is its own error, not a validation problem on
+	// the amount: the seller's next action is to add a destination, and the
+	// amount they typed was fine.
+	ErrPayoutDestinationMissing = errors.New("payout destination required before payout")
 )
+
+// DestinationSnapshot is where operations was told to send one payout. It is
+// copied onto the payout row at request time, so a later edit to the seller's
+// destination cannot redirect a transfer already in the queue.
+type DestinationSnapshot struct {
+	Kind              string
+	AccountHolderName string
+	AccountIdentifier string
+	BankName          string
+	MaskedIdentifier  string
+}
 
 type Summary struct {
 	Held      money.Paisa
@@ -35,6 +50,7 @@ type Payout struct {
 	Note            string
 	RequestedAt     time.Time
 	ProcessedAt     *time.Time
+	Destination     DestinationSnapshot
 }
 
 type Refund struct {

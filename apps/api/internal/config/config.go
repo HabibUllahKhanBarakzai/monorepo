@@ -107,25 +107,25 @@ func Load() (Config, error) {
 }
 
 const (
-	keyEnvironment      = "environment"
-	keyAddr             = "addr"
-	keyDatabaseURL      = "database_url"
-	keyReadDatabaseURL  = "read_database_url"
-	keyRedisURL         = "redis_url"
-	keyOtpPepper        = "otp_pepper"
-	keySessionTTL       = "session_ttl"
-	keyWebOrigin        = "web_origin"
-	keyEchoOtpCode      = "echo_otp_code"
-	keyTrustedProxies   = "trusted_proxies"
-	keyOtpRequestsPerIP = "otp_requests_per_ip"
-	keyMediaStorage     = "media_storage"
-	keyMediaLocalRoot   = "media_local_root"
-	keyMediaPublicURL   = "media_public_base_url"
-	keyMediaBucket      = "media_bucket"
-	keyMediaPrefix      = "media_prefix"
-	keyMediaRegion      = "media_region"
-	keyMediaEndpoint    = "media_endpoint"
-	keyMediaPathStyle   = "media_path_style"
+	keyEnvironment           = "environment"
+	keyAddr                  = "addr"
+	keyDatabaseURL           = "database_url"
+	keyReadDatabaseURL       = "read_database_url"
+	keyRedisURL              = "redis_url"
+	keyOtpPepper             = "otp_pepper"
+	keySessionTTL            = "session_ttl"
+	keyWebOrigin             = "web_origin"
+	keyEchoOtpCode           = "echo_otp_code"
+	keyTrustedProxies        = "trusted_proxies"
+	keyOtpRequestsPerIP      = "otp_requests_per_ip"
+	keyMediaStorage          = "media_storage"
+	keyMediaLocalRoot        = "media_local_root"
+	keyMediaPublicURL        = "media_public_base_url"
+	keyMediaBucket           = "media_bucket"
+	keyMediaPrefix           = "media_prefix"
+	keyMediaRegion           = "media_region"
+	keyMediaEndpoint         = "media_endpoint"
+	keyMediaPathStyle        = "media_path_style"
 	keyVerificationStorage   = "verification_storage"
 	keyVerificationLocalRoot = "verification_local_root"
 	keyVerificationBucket    = "verification_bucket"
@@ -133,12 +133,12 @@ const (
 	keyVerificationRegion    = "verification_region"
 	keyVerificationEndpoint  = "verification_endpoint"
 	keyVerificationPathStyle = "verification_path_style"
-	keyAIProvider       = "ai_provider"
-	keyAIBaseURL        = "ai_base_url"
-	keyAIAPIKey         = "ai_api_key"
-	keyAIModel          = "ai_model"
-	keyAITimeout        = "ai_timeout"
-	keyAIMaxConcurrency = "ai_max_concurrency"
+	keyAIProvider            = "ai_provider"
+	keyAIBaseURL             = "ai_base_url"
+	keyAIAPIKey              = "ai_api_key"
+	keyAIModel               = "ai_model"
+	keyAITimeout             = "ai_timeout"
+	keyAIMaxConcurrency      = "ai_max_concurrency"
 )
 
 type environmentBinding struct {
@@ -255,25 +255,25 @@ func decode(source *viper.Viper) (Config, error) {
 	}
 
 	cfg := Config{
-		Environment:        env,
-		TrustedProxies:     trustedProxies,
-		OtpRequestsPerIP:   int32(requestsPerIP),
-		Addr:               source.GetString(keyAddr),
-		DatabaseURL:        source.GetString(keyDatabaseURL),
-		ReadDatabaseURL:    source.GetString(keyReadDatabaseURL),
-		RedisURL:           strings.TrimSpace(source.GetString(keyRedisURL)),
-		OtpPepper:          []byte(source.GetString(keyOtpPepper)),
-		SessionTTL:         sessionTTL,
-		WebOrigin:          source.GetString(keyWebOrigin),
-		EchoOtpCode:        source.GetBool(keyEchoOtpCode),
-		MediaStorage:       mediaStorage,
-		MediaLocalRoot:     source.GetString(keyMediaLocalRoot),
-		MediaPublicBaseURL: mediaPublicURL,
-		MediaBucket:        source.GetString(keyMediaBucket),
-		MediaPrefix:        strings.Trim(source.GetString(keyMediaPrefix), "/"),
-		MediaRegion:        source.GetString(keyMediaRegion),
-		MediaEndpoint:      source.GetString(keyMediaEndpoint),
-		MediaPathStyle:     source.GetBool(keyMediaPathStyle),
+		Environment:           env,
+		TrustedProxies:        trustedProxies,
+		OtpRequestsPerIP:      int32(requestsPerIP),
+		Addr:                  source.GetString(keyAddr),
+		DatabaseURL:           source.GetString(keyDatabaseURL),
+		ReadDatabaseURL:       source.GetString(keyReadDatabaseURL),
+		RedisURL:              strings.TrimSpace(source.GetString(keyRedisURL)),
+		OtpPepper:             []byte(source.GetString(keyOtpPepper)),
+		SessionTTL:            sessionTTL,
+		WebOrigin:             source.GetString(keyWebOrigin),
+		EchoOtpCode:           source.GetBool(keyEchoOtpCode),
+		MediaStorage:          mediaStorage,
+		MediaLocalRoot:        source.GetString(keyMediaLocalRoot),
+		MediaPublicBaseURL:    mediaPublicURL,
+		MediaBucket:           source.GetString(keyMediaBucket),
+		MediaPrefix:           strings.Trim(source.GetString(keyMediaPrefix), "/"),
+		MediaRegion:           source.GetString(keyMediaRegion),
+		MediaEndpoint:         source.GetString(keyMediaEndpoint),
+		MediaPathStyle:        source.GetBool(keyMediaPathStyle),
 		VerificationStorage:   strings.ToLower(strings.TrimSpace(source.GetString(keyVerificationStorage))),
 		VerificationLocalRoot: source.GetString(keyVerificationLocalRoot),
 		VerificationBucket:    source.GetString(keyVerificationBucket),
@@ -281,12 +281,12 @@ func decode(source *viper.Viper) (Config, error) {
 		VerificationRegion:    source.GetString(keyVerificationRegion),
 		VerificationEndpoint:  source.GetString(keyVerificationEndpoint),
 		VerificationPathStyle: source.GetBool(keyVerificationPathStyle),
-		AIProvider:         strings.ToLower(strings.TrimSpace(source.GetString(keyAIProvider))),
-		AIBaseURL:          strings.TrimRight(strings.TrimSpace(source.GetString(keyAIBaseURL)), "/"),
-		AIAPIKey:           strings.TrimSpace(source.GetString(keyAIAPIKey)),
-		AIModel:            aiModel,
-		AITimeout:          aiTimeout,
-		AIMaxConcurrency:   aiConcurrency,
+		AIProvider:            strings.ToLower(strings.TrimSpace(source.GetString(keyAIProvider))),
+		AIBaseURL:             strings.TrimRight(strings.TrimSpace(source.GetString(keyAIBaseURL)), "/"),
+		AIAPIKey:              strings.TrimSpace(source.GetString(keyAIAPIKey)),
+		AIModel:               aiModel,
+		AITimeout:             aiTimeout,
+		AIMaxConcurrency:      aiConcurrency,
 	}
 
 	// Collected, not first-error: a fresh checkout is usually missing more than

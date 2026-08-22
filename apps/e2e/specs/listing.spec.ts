@@ -66,10 +66,18 @@ test("a seller creates and submits a one-of-one listing", async ({ page }) => {
 
   await expect(page).toHaveURL(/\/listings\/.+\/edit\?saved=1/);
   await expect(page.getByText("Draft saved.")).toBeVisible();
+  // Submitting is two deliberate steps: the button opens a final-check dialog,
+  // and the confirmation lives inside it. Publishing to the marketplace is not
+  // something to do on a mis-tap.
   await page.getByRole("button", { name: "Submit for review" }).click();
-  await expect(page.getByText("In review")).toBeVisible();
+  const finalCheck = page.getByRole("dialog", { name: "Ready for review" });
+  await expect(finalCheck.getByText("5 photos added")).toBeVisible();
+  await finalCheck.getByRole("button", { name: "Submit for review" }).click();
+
+  // Generous, because the first request to the review route compiles it in dev.
+  await expect(page.getByText("In review").first()).toBeVisible({ timeout: 30_000 });
   await page.goto("/listings");
-  await expect(page.getByText("Available")).toBeVisible();
+  await expect(page.getByText("In review").first()).toBeVisible({ timeout: 30_000 });
 });
 
 test("the assistant accepts a city name, survives refresh, and creates a listing", async ({

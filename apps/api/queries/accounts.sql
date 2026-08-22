@@ -71,6 +71,7 @@ select sqlc.embed(u),
        coalesce(c.state, 'not_submitted') as cnic_state,
        c.rejection_reason                 as cnic_rejection_reason,
        c.cnic_last4                       as cnic_last4,
+       (d.seller_user_id is not null)::boolean as payout_destination_set,
        (select count(*)::bigint
           from orders o
          where o.buyer_user_id = u.id
@@ -79,6 +80,7 @@ select sqlc.embed(u),
 from users u
          left join sellers s on s.user_id = u.id
          left join cnic_verifications c on c.user_id = u.id
+         left join payout_destinations d on d.seller_user_id = u.id
 where u.id = $1
   and u.deleted_at is null;
 

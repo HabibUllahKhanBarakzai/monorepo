@@ -60,6 +60,15 @@ func (s *Service) RequestPayout(ctx context.Context, sellerUserID uuid.UUID, amo
 			}
 			return err
 		}
+		gate, err := q.FetchSellerPayoutGate(ctx, sellerUserID)
+		if err != nil {
+			return err
+		}
+		// Checked before the balance, because "we do not know where to send it"
+		// is a truer answer than "that amount is not available".
+		if gate.DestinationKind == nil {
+			return ErrPayoutDestinationMissing
+		}
 		summary, err := q.FetchSellerPaymentSummary(ctx, sellerUserID)
 		if err != nil {
 			return err
@@ -67,7 +76,14 @@ func (s *Service) RequestPayout(ctx context.Context, sellerUserID uuid.UUID, amo
 		if int64(amount) > summary.AvailablePaisa {
 			return ErrInsufficientEarnings
 		}
-		created, err = q.InsertSellerPayout(ctx, store.InsertSellerPayoutParams{SellerUserID: sellerUserID, AmountPaisa: int64(amount)})
+		created, err = q.InsertSellerPayout(ctx, store.InsertSellerPayoutParams{
+			SellerUserID: sellerUserID, AmountPaisa: int64(amount),
+			DestinationKind:              *gate.DestinationKind,
+			DestinationAccountHolder:     value(gate.DestinationAccountHolder),
+			DestinationAccountIdentifier: value(gate.DestinationAccountIdentifier),
+			DestinationBankName:          gate.DestinationBankName,
+			DestinationMaskedIdentifier:  value(gate.DestinationMaskedIdentifier),
+		})
 		return err
 	})
 	if err != nil {
@@ -227,8 +243,20 @@ func requireAdmin(ctx context.Context, q *store.Queries, actor uuid.UUID) error 
 }
 
 func payoutFrom(row store.SellerPayout) Payout {
-	return Payout{ID: row.ID, SellerUserID: row.SellerUserID, Amount: money.Paisa(row.AmountPaisa), Status: row.Status, ManualReference: value(row.ManualReference), Note: value(row.Note), RequestedAt: row.RequestedAt.Time, ProcessedAt: optional(row.ProcessedAt)}
+	return Payout{
+		ID: row.ID, SellerUserID: row.SellerUserID, Amount: money.Paisa(row.AmountPaisa),
+		Status: row.Status, ManualReference: value(row.ManualReference), Note: value(row.Note),
+		RequestedAt: row.RequestedAt.Time, ProcessedAt: optional(row.ProcessedAt),
+		Destination: DestinationSnapshot{
+			Kind:              row.DestinationKind,
+			AccountHolderName: row.DestinationAccountHolder,
+			AccountIdentifier: row.DestinationAccountIdentifier,
+			BankName:          value(row.DestinationBankName),
+			MaskedIdentifier:  row.DestinationMaskedIdentifier,
+		},
+	}
 }
+
 func refundFrom(row store.BuyerRefund) Refund {
 	return Refund{ID: row.ID, OrderID: row.OrderID, BuyerUserID: row.BuyerUserID, Amount: money.Paisa(row.AmountPaisa), Status: row.Status, ManualReference: value(row.ManualReference), Note: value(row.Note), RequestedAt: row.RequestedAt.Time, ProcessedAt: optional(row.ProcessedAt)}
 }

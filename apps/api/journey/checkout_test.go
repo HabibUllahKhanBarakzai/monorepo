@@ -296,6 +296,10 @@ func TestUncontestedDeliveryCompletesAfterTheProtectedInspectionWindow(t *testin
 	if summary.Status != http.StatusOK || summary.Body["available_paisa"] != paid.Body["item_price_paisa"] {
 		t.Fatalf("released seller earnings = %d %v", summary.Status, summary.Body)
 	}
+	destination := world.Do(http.MethodPut, "/v1/me/payout-destination", testdata.BankDestination())
+	if destination.Status != http.StatusOK {
+		t.Fatalf("payout destination = %d %v", destination.Status, destination.Body)
+	}
 	payout := world.Do(http.MethodPost, "/v1/me/seller/payouts", map[string]any{"amount_paisa": summary.Body["available_paisa"]})
 	if payout.Status != http.StatusCreated || payout.Body["status"] != "requested" {
 		t.Fatalf("payout request = %d %v", payout.Status, payout.Body)

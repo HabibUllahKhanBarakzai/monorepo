@@ -1452,6 +1452,15 @@ func (q *Queries) LockOwnedListing(ctx context.Context, arg LockOwnedListingPara
 	return i, err
 }
 
+const markMediaAssetDeleted = `-- name: MarkMediaAssetDeleted :exec
+update media_assets set deleted_at = now() where id = $1 and deleted_at is null
+`
+
+func (q *Queries) MarkMediaAssetDeleted(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markMediaAssetDeleted, id)
+	return err
+}
+
 const moderatePendingListing = `-- name: ModeratePendingListing :one
 update listings
 set status = $1,

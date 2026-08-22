@@ -98,7 +98,7 @@ func (q *Queries) FetchSellerPaymentSummary(ctx context.Context, sellerUserID uu
 }
 
 const fetchSellerPayoutForUpdate = `-- name: FetchSellerPayoutForUpdate :one
-select id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at from seller_payouts where id = $1 for update
+select id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at, destination_kind, destination_account_holder, destination_account_identifier, destination_bank_name, destination_masked_identifier from seller_payouts where id = $1 for update
 `
 
 func (q *Queries) FetchSellerPayoutForUpdate(ctx context.Context, id uuid.UUID) (SellerPayout, error) {
@@ -115,6 +115,46 @@ func (q *Queries) FetchSellerPayoutForUpdate(ctx context.Context, id uuid.UUID) 
 		&i.ProcessedAt,
 		&i.ProcessedBy,
 		&i.UpdatedAt,
+		&i.DestinationKind,
+		&i.DestinationAccountHolder,
+		&i.DestinationAccountIdentifier,
+		&i.DestinationBankName,
+		&i.DestinationMaskedIdentifier,
+	)
+	return i, err
+}
+
+const fetchSellerPayoutGate = `-- name: FetchSellerPayoutGate :one
+select d.kind                as destination_kind,
+       d.account_holder_name as destination_account_holder,
+       d.account_identifier  as destination_account_identifier,
+       d.bank_name           as destination_bank_name,
+       d.masked_identifier   as destination_masked_identifier
+from sellers s
+         left join payout_destinations d on d.seller_user_id = s.user_id
+where s.user_id = $1
+`
+
+type FetchSellerPayoutGateRow struct {
+	DestinationKind              *string
+	DestinationAccountHolder     *string
+	DestinationAccountIdentifier *string
+	DestinationBankName          *string
+	DestinationMaskedIdentifier  *string
+}
+
+// What RequestPayout has to know inside its own transaction: the full
+// destination to snapshot onto the payout, or nothing if the seller has not set
+// one yet. Left-joined from sellers so a non-seller is a no-row result.
+func (q *Queries) FetchSellerPayoutGate(ctx context.Context, sellerUserID uuid.UUID) (FetchSellerPayoutGateRow, error) {
+	row := q.db.QueryRow(ctx, fetchSellerPayoutGate, sellerUserID)
+	var i FetchSellerPayoutGateRow
+	err := row.Scan(
+		&i.DestinationKind,
+		&i.DestinationAccountHolder,
+		&i.DestinationAccountIdentifier,
+		&i.DestinationBankName,
+		&i.DestinationMaskedIdentifier,
 	)
 	return i, err
 }
@@ -154,18 +194,39 @@ func (q *Queries) InsertHeldSellerEarning(ctx context.Context, arg InsertHeldSel
 }
 
 const insertSellerPayout = `-- name: InsertSellerPayout :one
-insert into seller_payouts (seller_user_id, amount_paisa)
-values ($1, $2)
-returning id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at
+insert into seller_payouts (
+    seller_user_id, amount_paisa, destination_kind, destination_account_holder,
+    destination_account_identifier, destination_bank_name, destination_masked_identifier
+) values (
+    $1, $2, $3, $4,
+    $5, $6, $7
+)
+returning id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at, destination_kind, destination_account_holder, destination_account_identifier, destination_bank_name, destination_masked_identifier
 `
 
 type InsertSellerPayoutParams struct {
-	SellerUserID uuid.UUID
-	AmountPaisa  int64
+	SellerUserID                 uuid.UUID
+	AmountPaisa                  int64
+	DestinationKind              string
+	DestinationAccountHolder     string
+	DestinationAccountIdentifier string
+	DestinationBankName          *string
+	DestinationMaskedIdentifier  string
 }
 
+// The destination is snapshotted, not referenced. A seller who edits their bank
+// details after requesting a payout must not be able to redirect the transfer
+// operations is already holding in its queue.
 func (q *Queries) InsertSellerPayout(ctx context.Context, arg InsertSellerPayoutParams) (SellerPayout, error) {
-	row := q.db.QueryRow(ctx, insertSellerPayout, arg.SellerUserID, arg.AmountPaisa)
+	row := q.db.QueryRow(ctx, insertSellerPayout,
+		arg.SellerUserID,
+		arg.AmountPaisa,
+		arg.DestinationKind,
+		arg.DestinationAccountHolder,
+		arg.DestinationAccountIdentifier,
+		arg.DestinationBankName,
+		arg.DestinationMaskedIdentifier,
+	)
 	var i SellerPayout
 	err := row.Scan(
 		&i.ID,
@@ -178,12 +239,17 @@ func (q *Queries) InsertSellerPayout(ctx context.Context, arg InsertSellerPayout
 		&i.ProcessedAt,
 		&i.ProcessedBy,
 		&i.UpdatedAt,
+		&i.DestinationKind,
+		&i.DestinationAccountHolder,
+		&i.DestinationAccountIdentifier,
+		&i.DestinationBankName,
+		&i.DestinationMaskedIdentifier,
 	)
 	return i, err
 }
 
 const listMaintenancePayouts = `-- name: ListMaintenancePayouts :many
-select id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at from seller_payouts
+select id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at, destination_kind, destination_account_holder, destination_account_identifier, destination_bank_name, destination_masked_identifier from seller_payouts
 where ($1::text = '' or status = $1)
 order by case when status = 'requested' then 0 else 1 end, requested_at, id
 `
@@ -208,6 +274,11 @@ func (q *Queries) ListMaintenancePayouts(ctx context.Context, status string) ([]
 			&i.ProcessedAt,
 			&i.ProcessedBy,
 			&i.UpdatedAt,
+			&i.DestinationKind,
+			&i.DestinationAccountHolder,
+			&i.DestinationAccountIdentifier,
+			&i.DestinationBankName,
+			&i.DestinationMaskedIdentifier,
 		); err != nil {
 			return nil, err
 		}
@@ -258,7 +329,7 @@ func (q *Queries) ListMaintenanceRefunds(ctx context.Context, status string) ([]
 }
 
 const listSellerPayouts = `-- name: ListSellerPayouts :many
-select id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at from seller_payouts where seller_user_id = $1 order by requested_at desc, id desc
+select id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at, destination_kind, destination_account_holder, destination_account_identifier, destination_bank_name, destination_masked_identifier from seller_payouts where seller_user_id = $1 order by requested_at desc, id desc
 `
 
 func (q *Queries) ListSellerPayouts(ctx context.Context, sellerUserID uuid.UUID) ([]SellerPayout, error) {
@@ -281,6 +352,11 @@ func (q *Queries) ListSellerPayouts(ctx context.Context, sellerUserID uuid.UUID)
 			&i.ProcessedAt,
 			&i.ProcessedBy,
 			&i.UpdatedAt,
+			&i.DestinationKind,
+			&i.DestinationAccountHolder,
+			&i.DestinationAccountIdentifier,
+			&i.DestinationBankName,
+			&i.DestinationMaskedIdentifier,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +458,7 @@ func (q *Queries) MarkBuyerRefundFailed(ctx context.Context, arg MarkBuyerRefund
 const markSellerPayoutFailed = `-- name: MarkSellerPayoutFailed :one
 update seller_payouts set status = 'failed', note = $1,
     processed_at = $2, processed_by = $3, updated_at = now()
-where id = $4 and status = 'requested' returning id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at
+where id = $4 and status = 'requested' returning id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at, destination_kind, destination_account_holder, destination_account_identifier, destination_bank_name, destination_masked_identifier
 `
 
 type MarkSellerPayoutFailedParams struct {
@@ -411,6 +487,11 @@ func (q *Queries) MarkSellerPayoutFailed(ctx context.Context, arg MarkSellerPayo
 		&i.ProcessedAt,
 		&i.ProcessedBy,
 		&i.UpdatedAt,
+		&i.DestinationKind,
+		&i.DestinationAccountHolder,
+		&i.DestinationAccountIdentifier,
+		&i.DestinationBankName,
+		&i.DestinationMaskedIdentifier,
 	)
 	return i, err
 }
@@ -418,7 +499,7 @@ func (q *Queries) MarkSellerPayoutFailed(ctx context.Context, arg MarkSellerPayo
 const markSellerPayoutPaid = `-- name: MarkSellerPayoutPaid :one
 update seller_payouts set status = 'paid', manual_reference = $1,
     note = $2, processed_at = $3, processed_by = $4, updated_at = now()
-where id = $5 and status = 'requested' returning id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at
+where id = $5 and status = 'requested' returning id, seller_user_id, amount_paisa, status, manual_reference, note, requested_at, processed_at, processed_by, updated_at, destination_kind, destination_account_holder, destination_account_identifier, destination_bank_name, destination_masked_identifier
 `
 
 type MarkSellerPayoutPaidParams struct {
@@ -449,6 +530,11 @@ func (q *Queries) MarkSellerPayoutPaid(ctx context.Context, arg MarkSellerPayout
 		&i.ProcessedAt,
 		&i.ProcessedBy,
 		&i.UpdatedAt,
+		&i.DestinationKind,
+		&i.DestinationAccountHolder,
+		&i.DestinationAccountIdentifier,
+		&i.DestinationBankName,
+		&i.DestinationMaskedIdentifier,
 	)
 	return i, err
 }
