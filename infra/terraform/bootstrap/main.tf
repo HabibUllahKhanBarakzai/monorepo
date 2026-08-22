@@ -111,3 +111,66 @@ resource "google_storage_bucket_iam_member" "terraform_state" {
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${google_service_account.terraform[0].email}"
 }
+
+# --- cost control ---------------------------------------------------------------
+#
+# The budget alert is created before anything billable, and in Terraform rather
+# than by hand, so a new account inherits it automatically instead of relying on
+# somebody remembering. A cloud account is a credit card attached to a computer
+# that will spend whatever you let it; this is the smoke detector.
+
+data "google_project" "this" {
+  project_id = var.project_id
+}
+
+resource "google_project_service" "billing_budgets" {
+  project = var.project_id
+  service = "billingbudgets.googleapis.com"
+
+  disable_on_destroy = false
+}
+
+resource "google_billing_budget" "monthly" {
+  count = var.monthly_budget_amount > 0 ? 1 : 0
+
+  billing_account = var.billing_account_id
+  display_name    = "${var.project_id} monthly"
+
+  # Scoped to this project rather than the whole billing account, so a second
+  # account sharing the same billing account gets its own separate alert.
+  budget_filter {
+    projects        = ["projects/${data.google_project.this.number}"]
+    calendar_period = "MONTH"
+  }
+
+  amount {
+    specified_amount {
+      # Currency is deliberately unset: it then follows the billing account's
+      # own currency. Naming one that disagrees is rejected by the API.
+      currency_code = var.budget_currency_code
+      units         = tostring(var.monthly_budget_amount)
+    }
+  }
+
+  # Alerts on money already spent.
+  dynamic "threshold_rules" {
+    for_each = var.budget_threshold_percents
+    content {
+      threshold_percent = threshold_rules.value / 100
+      spend_basis       = "CURRENT_SPEND"
+    }
+  }
+
+  # And one on the projection. "You are on track to overspend" arrives while
+  # there is still time to do something; "you have overspent" does not.
+  threshold_rules {
+    threshold_percent = 1.0
+    spend_basis       = "FORECASTED_SPEND"
+  }
+
+  # With no all_updates_rule, Google emails the billing account's admins and
+  # users. That is the right default here: it needs no Monitoring channel to
+  # exist first, and it cannot silently point at a mailbox nobody reads.
+
+  depends_on = [google_project_service.billing_budgets]
+}

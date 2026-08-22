@@ -25,3 +25,12 @@ output "next_step" {
          cp backend.tf.example backend.tf && terraform init -migrate-state
   TEXT
 }
+
+output "budget" {
+  description = "The monthly budget alert, if one was created."
+  value = var.monthly_budget_amount > 0 ? {
+    name       = google_billing_budget.monthly[0].display_name
+    amount     = var.monthly_budget_amount
+    thresholds = var.budget_threshold_percents
+  } : null
+}

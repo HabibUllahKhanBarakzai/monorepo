@@ -72,3 +72,52 @@ variable "terraform_service_account_roles" {
     "roles/storage.admin",
   ]
 }
+
+variable "billing_account_id" {
+  description = "Billing account the project is attached to, e.g. 014A79-0947C3-7F31B6. Needed to create the budget alert."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-F0-9]{6}-[A-F0-9]{6}-[A-F0-9]{6}$", var.billing_account_id))
+    error_message = "A billing account ID looks like 014A79-0947C3-7F31B6 (uppercase hex, three groups of six)."
+  }
+}
+
+variable "monthly_budget_amount" {
+  description = <<-TEXT
+    Monthly budget in whole currency units. Set to 0 to skip creating a budget,
+    though the only good reason to do that is that one already exists.
+
+    This is an alert threshold, not a spending cap — GCP will not stop serving
+    traffic when it is crossed. Nothing here can prevent a large bill; it can
+    only make sure you hear about one early.
+  TEXT
+  type        = number
+  default     = 50
+
+  validation {
+    condition     = var.monthly_budget_amount >= 0
+    error_message = "A budget cannot be negative."
+  }
+}
+
+variable "budget_currency_code" {
+  description = <<-TEXT
+    ISO 4217 currency for the budget. Leave null to inherit the billing
+    account's own currency, which is what you want — specifying one that
+    disagrees with the account is rejected.
+  TEXT
+  type        = string
+  default     = null
+}
+
+variable "budget_threshold_percents" {
+  description = "Percentages of the budget at which to alert on actual spend."
+  type        = list(number)
+  default     = [50, 90, 100]
+
+  validation {
+    condition     = alltrue([for percent in var.budget_threshold_percents : percent > 0 && percent <= 100])
+    error_message = "Thresholds are percentages between 1 and 100."
+  }
+}

@@ -4,6 +4,14 @@
 project_id        = "preloved-prod"
 state_bucket_name = "preloved-prod-tfstate"
 
+# From `gcloud billing accounts list`.
+billing_account_id = "014A79-0947C3-7F31B6"
+
+# An alert threshold, not a cap. GCP keeps serving past it; you just hear about
+# it. Alerts go to the billing account's admins by email at 50%, 90% and 100%
+# of actual spend, plus once when the forecast says the month will exceed it.
+monthly_budget_amount = 50
+
 # asia-south1 (Mumbai) is the closest GCP region to Pakistan. There is no
 # Pakistan region — see README.md, "Data residency", before committing to this
 # for production traffic.
