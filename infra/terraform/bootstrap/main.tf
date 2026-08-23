@@ -36,6 +36,17 @@ resource "google_storage_bucket" "state" {
   project  = var.project_id
   location = var.state_bucket_location
 
+  # A dual-region bucket writes every object to two regions synchronously, so
+  # losing one of them costs nothing and needs no failover procedure. State is
+  # the one thing you need in order to rebuild after losing a region, which is
+  # exactly why it must not live in only that region.
+  dynamic "custom_placement_config" {
+    for_each = length(var.state_bucket_data_locations) > 0 ? [1] : []
+    content {
+      data_locations = var.state_bucket_data_locations
+    }
+  }
+
   # Uniform access means permissions come from IAM only. Per-object ACLs on a
   # bucket full of state files are a way to leak credentials by accident.
   uniform_bucket_level_access = true

@@ -17,11 +17,15 @@ migrations in `apps/api` are its only schema owner.
 
 ## `terraform/`
 
-Cloud provisioning for Google Cloud, with Terragrunt supplying account and
-region. See `terraform/README.md` for the layout and for how to stand the stack
-up in a new GCP account.
+Cloud provisioning for Google Cloud, with Terragrunt supplying region and
+environment. See `terraform/README.md` for the layout and for how to stand the
+stack up in a new environment.
 
-State lives in a per-account GCS bucket created by `terraform/bootstrap/`;
+Everything runs in `europe-west9` (Paris), with backups in `europe-west4`
+(Amsterdam) — see "Region choice" in `terraform/README.md` for why, and why it
+is neither Mumbai nor the Gulf.
+
+State lives in a per-environment GCS bucket created by `terraform/bootstrap/`;
 `*.tfstate` and `*.tfvars` are gitignored because they contain secrets.
 
 ## Dockerfiles

@@ -9,9 +9,9 @@ variable "project_id" {
 }
 
 variable "region" {
-  description = "Default region for regional resources. asia-south1 (Mumbai) is the closest GCP region to Pakistan."
+  description = "Default region for regional resources. europe-west9 is Paris — see ../README.md, \"Region choice\"."
   type        = string
-  default     = "asia-south1"
+  default     = "europe-west9"
 }
 
 variable "state_bucket_name" {
@@ -24,9 +24,30 @@ variable "state_bucket_name" {
 }
 
 variable "state_bucket_location" {
-  description = "Location for the state bucket. A region is cheaper than multi-region and state does not need geo-redundancy."
+  description = <<-TEXT
+    Location for the state bucket. For a single-region bucket this is the
+    region. For a dual-region bucket it must be the multi-region containing
+    both entries in `state_bucket_data_locations` — "EU" for European pairs.
+  TEXT
   type        = string
-  default     = "asia-south1"
+  default     = "EU"
+}
+
+variable "state_bucket_data_locations" {
+  description = <<-TEXT
+    The two regions of a configurable dual-region state bucket, for example
+    ["EUROPE-WEST9", "EUROPE-WEST4"]. Leave empty for a single-region bucket.
+
+    Not every region can be paired: Google only permits pairs within the same
+    multi-region, so a Gulf or cross-continent pairing is rejected outright.
+  TEXT
+  type        = list(string)
+  default     = ["EUROPE-WEST9", "EUROPE-WEST4"]
+
+  validation {
+    condition     = contains([0, 2], length(var.state_bucket_data_locations))
+    error_message = "A dual-region bucket takes exactly two regions, or none for single-region."
+  }
 }
 
 variable "labels" {

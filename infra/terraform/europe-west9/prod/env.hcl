@@ -1,11 +1,11 @@
-# Everything specific to one GCP account lives here.
+# Everything specific to one environment lives here.
 #
-# To stand this stack up in a different account, copy `accounts/_template`,
-# change the four values below, and run the bootstrap. Nothing else in the tree
-# refers to a project by name.
+# An environment is a GCP project. Production and staging share no resources,
+# no state and no credentials — they differ by this file and nothing else, so
+# standing up a new one is a copy of this directory and an edit of four values.
 
 locals {
-  account_name = "preloved-prod"
+  environment = "prod"
 
   # The GCP project. Must already exist and have billing attached — creating
   # projects is deliberately outside Terraform's remit here, because it needs

@@ -1,7 +1,7 @@
 # Renamed to .example on purpose: Terragrunt treats any directory holding a
 # terragrunt.hcl as a live unit, so a template left under that name breaks
-# `run --all` for the whole stack. Drop the suffix once you have copied this
-# directory and filled in account.hcl.
+# `run --all` for the whole stack. Drop the suffix once the environment's
+# env.hcl is filled in and its project has been bootstrapped.
 
 include "root" {
   path = find_in_parent_folders("root.hcl")
@@ -12,7 +12,7 @@ include "envcommon" {
   merge_strategy = "deep"
 }
 
-# A cheaper account might trim the API list, for example:
+# A cheaper environment might trim the API list, for example:
 #
 # inputs = {
 #   services = ["compute.googleapis.com", "storage.googleapis.com"]

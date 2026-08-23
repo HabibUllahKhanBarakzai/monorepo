@@ -12,11 +12,11 @@ billing_account_id = "014A79-0947C3-7F31B6"
 # of actual spend, plus once when the forecast says the month will exceed it.
 monthly_budget_amount = 50
 
-# asia-south1 (Mumbai) is the closest GCP region to Pakistan. There is no
-# Pakistan region — see README.md, "Data residency", before committing to this
-# for production traffic.
-region                = "asia-south1"
-state_bucket_location = "asia-south1"
+# asia-southeast1 is Singapore. Lowest measured latency from Karachi of the
+# realistic options, outside both Indian and Gulf jurisdictions. There is no
+# Pakistan region; see README.md, "Region choice".
+region                = "asia-southeast1"
+state_bucket_location = "asia-southeast1"
 
 # Turn on when CI starts applying, not before.
 # create_terraform_service_account = true

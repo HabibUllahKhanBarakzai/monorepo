@@ -1,5 +1,5 @@
 output "state_bucket" {
-  description = "Name of the state bucket. Copy this into accounts/<name>/account.hcl as `state_bucket`."
+  description = "Name of the state bucket. Copy this into <region>/<env>/env.hcl as `state_bucket`."
   value       = google_storage_bucket.state.name
 }
 
@@ -19,8 +19,8 @@ output "next_step" {
     Bootstrap complete for ${var.project_id}.
 
       1. Set `state_bucket = "${google_storage_bucket.state.name}"` in
-         accounts/<name>/account.hcl
-      2. cd ../accounts/<name>/${var.region}/project-services && terragrunt apply
+         ${var.region}/<env>/env.hcl
+      2. cd ../${var.region}/<env>/project-services && terragrunt apply
       3. Optionally move this module's own state into the bucket it created:
          cp backend.tf.example backend.tf && terraform init -migrate-state
   TEXT

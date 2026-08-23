@@ -1,8 +1,8 @@
 # Shared definition of the `project-services` unit.
 #
 # This is where a component's shape lives once, so that prod and staging and any
-# future account differ only where they genuinely differ. A unit under
-# accounts/ includes this and overrides nothing unless it has a reason to.
+# future environment differ only where they genuinely differ. A unit under
+# <region>/<env>/ includes this and overrides nothing unless it has a reason to.
 
 terraform {
   source = "${get_repo_root()}/infra/terraform//modules/project-services"
