@@ -1,0 +1,10 @@
+# Everything the build does not need. Without this the whole working tree is
+# sent to the daemon, including test fixtures and any local build output.
+.git
+.gitignore
+*.md
+var/
+testdata/
+journey/
+.env
+.env.*

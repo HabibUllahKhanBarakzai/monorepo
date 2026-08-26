@@ -10,7 +10,7 @@ if (!root) throw new Error("Operations root element is missing");
 
 createRoot(root).render(
 	<StrictMode>
-		<BrowserRouter>
+		<BrowserRouter basename={import.meta.env.BASE_URL}>
 			<AuthProvider>
 				<App />
 			</AuthProvider>

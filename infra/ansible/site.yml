@@ -1,0 +1,41 @@
+# The playbook: which roles run against which hosts, in what order.
+#
+# Run it with:
+#   ansible-playbook site.yml --check    # dry run: report changes, make none
+#   ansible-playbook site.yml            # actually apply
+#
+# `--check` is the thing the Terraform startup script could never give us. It
+# answers "what would change?" without touching the box or needing a reboot.
+---
+- name: Prepare the application host
+  hosts: app_servers
+  # Ansible collects facts about the host first (OS, release, interfaces) and
+  # the Docker role uses ansible_facts.distribution_release to pick the right
+  # apt repository, so this stays correct across a Debian upgrade.
+  gather_facts: true
+
+  pre_tasks:
+    - name: Refuse to continue unless the data disk is mounted
+      # Everything below writes under {{ data_root }}. If Terraform's startup
+      # script has not mounted the disk there, those writes land on the small
+      # boot disk instead, appear to succeed, and vanish on the next rebuild.
+      # Failing loudly here is much kinder than discovering that later.
+      ansible.builtin.command:
+        cmd: findmnt --noheadings --target {{ data_root }} --output TARGET
+      register: data_mount
+      changed_when: false
+      failed_when: data_mount.stdout | trim != data_root
+
+    - name: Report what we are talking to
+      # Prints the values discovered at runtime, so an account or region swap is
+      # visible in the output rather than being a silent assumption.
+      ansible.builtin.debug:
+        msg: >-
+          project={{ gcp_project }} zone={{ gcp_zone | trim }}
+          region={{ gcp_region }} user={{ ansible_user }}
+          registry={{ artifact_registry_host }}
+
+  roles:
+    - common
+    - docker
+    - app

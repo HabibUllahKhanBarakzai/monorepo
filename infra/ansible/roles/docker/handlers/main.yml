@@ -1,0 +1,9 @@
+# A handler is a task that only runs if something `notify`s it, and only once
+# per playbook run no matter how many tasks notified it. This is how you avoid
+# restarting a service repeatedly during a single run.
+---
+- name: Restart docker
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted
+  become: true

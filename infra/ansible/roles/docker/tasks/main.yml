@@ -1,0 +1,123 @@
+# Installs Docker from Docker's own apt repository rather than Debian's, because
+# Debian ships an older engine and no `docker compose` plugin.
+---
+- name: Add the Docker apt repository
+  # deb822_repository rather than the older apt_repository, which is deprecated
+  # and disappears in ansible-core 2.25. It also fetches and installs the
+  # signing key itself, so the separate keyring tasks are unnecessary.
+  #
+  # `suites` comes from a gathered fact rather than the literal "bookworm", so a
+  # Debian major upgrade does not silently point at the wrong repository.
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: https://download.docker.com/linux/debian
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: [stable]
+    architectures: [amd64]
+    signed_by: https://download.docker.com/linux/debian/gpg
+    state: present
+  become: true
+
+- name: Install Docker engine and the compose plugin
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+  become: true
+
+- name: Create Docker's data directory on the data disk
+  # Must exist before the daemon is pointed at it. On the data disk so that
+  # images and volumes survive a reimage of the small, disposable boot disk.
+  ansible.builtin.file:
+    path: "{{ data_root }}/docker"
+    state: directory
+    owner: root
+    group: root
+    mode: "0710"
+  become: true
+
+- name: Configure the Docker daemon
+  # Two things matter here.
+  #
+  # Log rotation: an unrotated container log grows without limit and will fill
+  # a 30 GB disk, at which point Postgres cannot write and the whole box stops.
+  # This is the single most common way a small Docker host dies.
+  #
+  # data-root: Docker's images and volumes go on the data disk, not the boot
+  # disk. Images are large, the boot disk is small and disposable, and putting
+  # them on the data disk means they survive a reimage.
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  notify: Restart docker
+
+- name: Add the login user to the docker group
+  # So `docker ps` works without sudo. Worth being clear-eyed: membership of
+  # this group is equivalent to root on this host.
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: true
+  become: true
+
+- name: Create Docker client config directories
+  ansible.builtin.file:
+    path: "{{ item.home }}/.docker"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0700"
+  become: true
+  loop:
+    # Both identities need it: you, for interactive `docker pull`, and root,
+    # because systemd will run the compose stack as root.
+    - { home: "/home/{{ ansible_user }}", owner: "{{ ansible_user }}" }
+    - { home: /root, owner: root }
+  loop_control:
+    label: "{{ item.home }}"
+
+- name: Register gcloud as the Artifact Registry credential helper
+  # Written declaratively rather than by running `gcloud auth configure-docker`.
+  #
+  # That command rewrites the file unconditionally and so reports a change on
+  # every single run, which destroys the one property that makes this playbook
+  # worth having: that a second run should report nothing. The file's contents
+  # are two lines of JSON — owning them directly is idempotent by construction.
+  #
+  # No credentials are stored. "gcloud" here means "ask the instance's own
+  # service account", which already holds roles/artifactregistry.reader. Nothing
+  # to rotate and nothing to leak.
+  ansible.builtin.copy:
+    dest: "{{ item.home }}/.docker/config.json"
+    content: |
+      {
+        "credHelpers": {
+          "{{ artifact_registry_host }}": "gcloud"
+        }
+      }
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0600"
+  become: true
+  loop:
+    - { home: "/home/{{ ansible_user }}", owner: "{{ ansible_user }}" }
+    - { home: /root, owner: root }
+  loop_control:
+    label: "{{ item.home }}"
+
+- name: Ensure Docker is enabled and running
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+  become: true

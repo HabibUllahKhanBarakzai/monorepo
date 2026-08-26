@@ -1,0 +1,68 @@
+# Variables for every host in the inventory.
+#
+# This file is where "the GCP account will be replaced in a few days" is
+# actually handled. Nothing below names a project, a zone, a username or an IP
+# address. Each is discovered from your local environment when the playbook
+# runs, and each can be overridden when the discovery is wrong:
+#
+#   ansible-playbook site.yml -e gcp_project=some-other-project
+#
+# `lookup('pipe', ...)` runs a command on *your laptop* and uses its output as
+# the value, once per run.
+#
+# Two things to know about `pipe`, both learned the hard way here:
+#   * it runs the string through a shell, so shell metacharacters — the
+#     parentheses in gcloud's value(...) format — must be quoted. Hence the
+#     doubled '' below, which YAML turns into a single quote.
+#   * keep each lookup on one line. In a folded YAML scalar (>-) a
+#     more-indented continuation line keeps its newline instead of folding to a
+#     space, and the shell then sees two broken commands.
+
+# --- account-specific values, all discovered ---------------------------------
+
+# Whatever `gcloud config set project` currently points at, so switching
+# accounts is a gcloud command rather than an edit to this repository.
+gcp_project: '{{ lookup("pipe", "gcloud config get-value project 2>/dev/null") | trim }}'
+
+# Asked of the instance itself rather than written down, so moving regions —
+# which this project has already done three times — needs no change here.
+gcp_zone: '{{ lookup("pipe", "gcloud compute instances list --project " ~ gcp_project ~ " --filter=name=" ~ inventory_hostname ~ " --format=''value(zone.basename())''") | trim }}'
+
+# OS Login derives a POSIX username from the Google account, so this changes the
+# moment you sign in as somebody else. Never hardcode it.
+ansible_user: '{{ lookup("pipe", "gcloud compute os-login describe-profile --format=''value(posixAccounts[0].username)''") | trim }}'
+
+# Derived by stripping the zone's trailing letter, so it follows the instance
+# across regions without a second lookup.
+gcp_region: "{{ gcp_zone | regex_replace('-[a-z]$', '') }}"
+
+# Regional Artifact Registry endpoint. Derived, never written down.
+artifact_registry_host: "{{ gcp_region }}-docker.pkg.dev"
+
+# --- how Ansible reaches the box ---------------------------------------------
+
+# Port 22 is closed to the internet by design; the only way in is Identity-Aware
+# Proxy. This ProxyCommand makes plain SSH — and therefore Ansible — tunnel
+# through IAP, so there is no bastion host and no public SSH port.
+# The keypair gcloud creates and registers with OS Login. Plain SSH has no way
+# to know about it, so Ansible has to be told; without this you get
+# "Permission denied (publickey)" even though `gcloud compute ssh` works.
+# Created on first use by `gcloud compute ssh`, and it is the same key OS Login
+# has on file, so nothing extra needs provisioning.
+ansible_ssh_private_key_file: "~/.ssh/google_compute_engine"
+
+ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ProxyCommand="gcloud compute start-iap-tunnel %h %p --listen-on-stdin --zone {{ gcp_zone }} --project {{ gcp_project }}"'
+
+# --- what we install ---------------------------------------------------------
+
+# Where Terraform's startup script mounts the data disk. Anything that must
+# survive a rebuild of this instance belongs under here.
+data_root: /mnt/data
+
+# Where the compose file, Caddyfile and .env live on the instance.
+deploy_root: /opt/preloved
+
+# Container logs are the classic way to fill a small disk and take the database
+# down with it. A 30 GB disk does not leave room to be careless.
+docker_log_max_size: "10m"
+docker_log_max_file: "3"

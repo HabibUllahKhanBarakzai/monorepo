@@ -1,0 +1,12 @@
+{# A .j2 file is a Jinja2 template. Ansible renders it with the variables in
+   scope and copies the result to the host, so values come from group_vars
+   rather than being duplicated here. #}
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "{{ docker_log_max_size }}",
+    "max-file": "{{ docker_log_max_file }}"
+  },
+  "data-root": "{{ data_root }}/docker",
+  "live-restore": true
+}

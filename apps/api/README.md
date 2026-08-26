@@ -164,8 +164,9 @@ AI_TIMEOUT=30s
 AI_MAX_CONCURRENCY=4
 ```
 
-Production requires `AI_PROVIDER=dashscope`, an HTTPS workspace endpoint, and a
-real `AI_API_KEY`; its model default is `qwen-plus`. The model name is configuration so an evaluated Qwen release
+Production requires `AI_PROVIDER=dashscope` or `AI_PROVIDER=gemini`, an HTTPS
+OpenAI-compatible endpoint, and a real `AI_API_KEY`. The model name is
+configuration so an evaluated model release
 can be promoted without changing listing business rules. Development allows
 thirty seconds for a local model. Production keeps a strict ten-second ceiling;
 requests that exceed it degrade to the manual form and are not retried inline.

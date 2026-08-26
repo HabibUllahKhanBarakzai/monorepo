@@ -1,0 +1,46 @@
+# A "role" is a reusable bundle of tasks. Ansible looks for tasks/main.yml
+# inside it, which is why this file has that name.
+#
+# Each task has a `name:` (what you see in the output) and a module call
+# (`apt:`, `file:`, ...). Modules are declarative: they describe the state you
+# want, check whether the host is already in it, and do nothing if it is. That
+# property is what makes re-running this playbook safe rather than destructive.
+---
+- name: Refresh the package index if it is stale
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 86400 # seconds; skips the refresh if it ran within a day
+  become: true # `become` means "do this as root", via sudo
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - git
+      - jq
+      - htop # diagnosing a slow box should not begin with an install
+      - tzdata
+      - unattended-upgrades # security patches without anyone remembering to log in
+    state: present
+  become: true
+
+- name: Set the system timezone to UTC
+  # Every log line, snapshot name and schedule in this stack is already UTC.
+  # A box on local time turns correlating them into arithmetic during an
+  # incident, which is the worst possible moment for arithmetic.
+  community.general.timezone:
+    name: UTC
+  become: true
+
+- name: Enable unattended security upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+  become: true

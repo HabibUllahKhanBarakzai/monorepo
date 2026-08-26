@@ -1,0 +1,42 @@
+# Reverse proxy for the single VM, keyed on port rather than a hostname.
+#
+# `:80` rather than a domain name is deliberate: naming a host would make Caddy
+# try to obtain a certificate for it, and there is no domain yet. When one
+# arrives, replacing `:80` with the hostname turns on automatic HTTPS and this
+# file needs no other change.
+:80 {
+	encode zstd gzip
+
+	# Media is the one API path the browser touches directly. The API serves it
+	# from the data disk, so it has to be reachable from outside.
+	handle /media/* {
+		reverse_proxy api:8080
+	}
+
+	# Useful from outside the box for uptime checks, and cheap.
+	handle /healthz {
+		reverse_proxy api:8080
+	}
+
+	# The staff SPA uses same-origin cookies and calls the API from the browser.
+	# Keep both behind Caddy rather than introducing CORS or a public app port.
+	handle /v1/* {
+		reverse_proxy api:8080
+	}
+
+	redir /ops /ops/ 308
+	handle_path /ops/* {
+		reverse_proxy operations:8080
+	}
+
+	# Everything else is the Next.js app. It reaches the API server-side over
+	# the private network, so no other API path needs exposing.
+	handle {
+		reverse_proxy web:3000
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

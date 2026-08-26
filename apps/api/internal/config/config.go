@@ -89,7 +89,7 @@ type Config struct {
 	VerificationPathStyle bool
 
 	// AIProvider selects an OpenAI-compatible model endpoint. Development uses
-	// Ollama; production is required to use the hosted DashScope boundary.
+	// Ollama; production uses a hosted Gemini or DashScope boundary.
 	AIProvider       string
 	AIBaseURL        string
 	AIAPIKey         string
@@ -328,14 +328,14 @@ func decode(source *viper.Viper) (Config, error) {
 	if cfg.VerificationStorage == "local" && cfg.VerificationLocalRoot == cfg.MediaLocalRoot {
 		return Config{}, errors.New("VERIFICATION_LOCAL_ROOT must be separate from MEDIA_LOCAL_ROOT")
 	}
-	if cfg.AIProvider != "ollama" && cfg.AIProvider != "dashscope" {
-		return Config{}, fmt.Errorf("AI_PROVIDER must be ollama or dashscope, got %q", cfg.AIProvider)
+	if cfg.AIProvider != "ollama" && cfg.AIProvider != "dashscope" && cfg.AIProvider != "gemini" {
+		return Config{}, fmt.Errorf("AI_PROVIDER must be ollama, dashscope, or gemini, got %q", cfg.AIProvider)
 	}
 	if cfg.AIBaseURL == "" || cfg.AIModel == "" {
 		return Config{}, errors.New("missing configuration: AI_BASE_URL, AI_MODEL")
 	}
-	if env == Production && (cfg.AIProvider != "dashscope" || cfg.AIAPIKey == "" || !strings.HasPrefix(cfg.AIBaseURL, "https://")) {
-		return Config{}, errors.New("production AI requires AI_PROVIDER=dashscope, an AI_API_KEY, and an HTTPS AI_BASE_URL")
+	if env == Production && ((cfg.AIProvider != "dashscope" && cfg.AIProvider != "gemini") || cfg.AIAPIKey == "" || !strings.HasPrefix(cfg.AIBaseURL, "https://")) {
+		return Config{}, errors.New("production AI requires AI_PROVIDER=dashscope or gemini, an AI_API_KEY, and an HTTPS AI_BASE_URL")
 	}
 
 	if cfg.EchoOtpCode && env != Development {

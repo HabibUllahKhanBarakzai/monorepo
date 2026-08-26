@@ -1,0 +1,56 @@
+# Prepares the places the production stack writes to.
+#
+# This role deliberately does not deploy the application. It creates the shape
+# of the host — directories, ownership, permissions — and stops there. Copying
+# docker-compose.prod.yaml and starting containers is the deploy job's work, and
+# keeping the two apart means a code deploy never re-runs OS configuration.
+---
+- name: Create the deploy directory
+  # Where the compose file, Caddyfile and .env live. CI writes the first two on
+  # every deploy; the .env is placed once, by hand, and never by CI.
+  ansible.builtin.file:
+    path: "{{ deploy_root }}"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0750"
+  become: true
+
+- name: Create state directories on the data disk
+  # Bind-mount targets for the compose stack. On {{ data_root }}, so they sit on
+  # the pd-balanced volume that the hourly snapshot schedule copies to
+  # europe-west4.
+  #
+  # Ownership is left to root and the container images: the Postgres and Redis
+  # images chown their own data directory on first start, and second-guessing
+  # them here is how you get a container that cannot write to its own volume.
+  ansible.builtin.file:
+    path: "{{ data_root }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+  loop:
+    - postgres
+    - redis
+    - media
+    - verification
+    - caddy
+
+- name: Check whether the production env file is present
+  # Not created here. It holds the database password, the OTP pepper and the AI
+  # key, and a repository is the wrong place for all three. This task only
+  # reports whether it exists, so a fresh box tells you what is missing instead
+  # of failing later inside a container.
+  ansible.builtin.stat:
+    path: "{{ deploy_root }}/.env"
+  register: env_file
+  become: true
+
+- name: Report the env file status
+  ansible.builtin.debug:
+    msg: >-
+      {{ deploy_root }}/.env
+      {{ 'is present' if env_file.stat.exists else
+         'is MISSING — copy infra/deploy/.env.prod.example to it, fill it in, chmod 600' }}

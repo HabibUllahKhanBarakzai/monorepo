@@ -1,0 +1,197 @@
+# Production stack for the single VM.
+#
+# Deployed by copying this file plus a .env to /opt/preloved on the instance and
+# running `docker compose -f docker-compose.prod.yaml up -d`. GitHub Actions does
+# that over SSH; nothing here assumes it is run by CI rather than by hand.
+#
+# Three rules shape the topology:
+#
+#   1. One port is exposed. Caddy holds :80; Postgres, Redis, the API and the
+#      web app are reachable only on the private compose network. The GCP
+#      firewall already blocks everything except 80/443 and IAP's SSH range, so
+#      publishing a database port would be belt-and-braces wrong rather than
+#      immediately fatal — but it would still be wrong.
+#
+#   2. State lives on the data disk, by explicit path. /mnt/data is the
+#      pd-balanced volume with the hourly snapshot schedule pointed at
+#      europe-west4. Named volumes would also land there, since Docker's
+#      data-root is /mnt/data/docker, but bind mounts make "what is backed up"
+#      readable from this file.
+#
+#   3. Migrations run before the API starts, every deploy. `goose up` is
+#      idempotent, so making it automatic is safer than making it a step
+#      somebody has to remember at 2am.
+name: preloved
+
+x-logging: &logging
+  # The daemon already has 10m x 3 configured globally, but a compose file that
+  # gets copied to another host should not depend on that host being configured.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------------------------------------------------------------- datastores
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: preloved
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: preloved
+      # Checksums cost a little CPU and turn silent corruption into a loud
+      # error. On a single box with no replica, that trade is obvious.
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    volumes:
+      - /mnt/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U preloved -d preloved"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    # No `ports:`. Reachable as `postgres:5432` inside the network only.
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      # Redis holds sessions and OTP rate-limit counters here, so losing it logs
+      # everyone out. Worth persisting, not worth replicating.
+      - --appendfsync
+      - everysec
+    volumes:
+      - /mnt/data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------- migrations
+  migrate:
+    # Same image as the API, different command. Requires the image to ship the
+    # goose binary and the migrations directory — see README.md.
+    image: ${REGISTRY:?REGISTRY is required}/api:${API_IMAGE_TAG:?API_IMAGE_TAG is required}
+    restart: "no"
+    logging: *logging
+    command:
+      - goose
+      - -dir
+      - /app/migrations
+      - postgres
+      - postgres://preloved:${POSTGRES_PASSWORD}@postgres:5432/preloved?sslmode=disable
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------- api
+  api:
+    image: ${REGISTRY}/api:${API_IMAGE_TAG}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PRELOVED_ENV: production
+      ADDR: ":8080"
+
+      DATABASE_URL: postgres://preloved:${POSTGRES_PASSWORD}@postgres:5432/preloved?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+
+      # Production refuses to start on a pepper shorter than 32 bytes.
+      OTP_PEPPER: ${OTP_PEPPER:?OTP_PEPPER is required, at least 32 bytes}
+      SESSION_TTL: ${SESSION_TTL:-720h}
+
+      # CORS. With no domain yet this is the bare public IP, which is exactly
+      # why it comes from .env rather than being written here.
+      WEB_ORIGIN: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL is required}
+
+      # Media on the data disk for now, served by the API at /media and proxied
+      # by Caddy. Moves to the EU dual-region bucket when that exists; only
+      # these four lines change.
+      MEDIA_STORAGE: local
+      MEDIA_LOCAL_ROOT: /var/lib/preloved/media
+      MEDIA_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}/media
+
+      # Must be a different location from media — the API validates that at
+      # startup, because ID documents and listing photos should not share a
+      # blast radius.
+      VERIFICATION_STORAGE: local
+      VERIFICATION_LOCAL_ROOT: /var/lib/preloved/verification
+
+      # Gemini exposes an OpenAI-compatible endpoint used by the API adapter.
+      AI_PROVIDER: gemini
+      AI_BASE_URL: ${AI_BASE_URL:?AI_BASE_URL is required and must be https}
+      AI_API_KEY: ${AI_API_KEY:?AI_API_KEY is required}
+      AI_MODEL: ${AI_MODEL:?AI_MODEL is required}
+      AI_TIMEOUT: ${AI_TIMEOUT:-60s}
+      AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-2}
+    volumes:
+      - /mnt/data/media:/var/lib/preloved/media
+      - /mnt/data/verification:/var/lib/preloved/verification
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        # The API does not start until migrations have exited 0. A schema older
+        # than the binary is a class of outage worth designing out.
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------------- web
+  web:
+    image: ${REGISTRY}/web:${WEB_IMAGE_TAG:?WEB_IMAGE_TAG is required}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      NODE_ENV: production
+      # Server-side only. next.config.ts is explicit that the browser never
+      # calls the API directly, so this is an internal address and stays one.
+      PRELOVED_API_URL: http://api:8080
+      PRELOVED_SHOW_DEV_OTP: "false"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # --------------------------------------------------------------- operations
+  operations:
+    image: ${REGISTRY}/operations:${OPERATIONS_IMAGE_TAG:?OPERATIONS_IMAGE_TAG is required}
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # -------------------------------------------------------------------- caddy
+  caddy:
+    # The only service with a published port.
+    #
+    # It exists because the API serves /media itself and the browser fetches
+    # those images directly, so that one path must be publicly reachable — while
+    # only :80 is open in the firewall. A path-based proxy is how both stay true
+    # without a second port or a second IP.
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /mnt/data/caddy:/data
+    depends_on:
+      - web
+      - api
+      - operations

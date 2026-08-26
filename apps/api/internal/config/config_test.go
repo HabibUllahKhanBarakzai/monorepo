@@ -138,6 +138,24 @@ func TestDecodeKeepsProductionAIWithinTenSeconds(t *testing.T) {
 	}
 }
 
+func TestDecodeAcceptsGeminiInProduction(t *testing.T) {
+	source := configuredSource(t)
+	source.Set(keyEnvironment, string(Production))
+	source.Set(keyOtpPepper, strings.Repeat("p", 32))
+	source.Set(keyAIProvider, "gemini")
+	source.Set(keyAIAPIKey, "test-key")
+	source.Set(keyAIBaseURL, "https://generativelanguage.googleapis.com/v1beta/openai")
+	source.Set(keyAIModel, "gemini-2.5-flash")
+
+	cfg, err := decode(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AIProvider != "gemini" || cfg.AIModel != "gemini-2.5-flash" {
+		t.Fatalf("production AI = %q/%q", cfg.AIProvider, cfg.AIModel)
+	}
+}
+
 func TestLoadReadsBoundEnvironmentVariables(t *testing.T) {
 	for _, binding := range environmentBindings {
 		t.Setenv(binding.environment, "")

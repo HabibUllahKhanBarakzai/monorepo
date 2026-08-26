@@ -17,6 +17,8 @@ Thumbs.db
 .env.*
 !.env.example
 !.env.*.example
+# Ephemeral credential file created by google-github-actions/auth.
+gha-creds-*.json
 
 # Logs and local diagnostics
 *.log

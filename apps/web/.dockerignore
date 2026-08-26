@@ -1,0 +1,11 @@
+# node_modules is the big one: it is hundreds of megabytes, and it was installed
+# for the host architecture, so copying it into a Linux image is both slow and
+# wrong. The image installs its own.
+node_modules
+.next
+.git
+.gitignore
+*.md
+.env
+.env.*
+tsconfig.tsbuildinfo

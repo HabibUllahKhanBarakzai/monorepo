@@ -1,0 +1,143 @@
+name: Build and deploy changed services
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# Only one job may change the production Compose project at a time. A newer
+# commit supersedes an older deploy that has not started yet.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  GCP_REGION: ${{ secrets.GCP_REGION }}
+  GCP_ZONE: ${{ secrets.GCP_ZONE }}
+  GCP_VM_NAME: ${{ secrets.GCP_VM_NAME }}
+  REGISTRY: ${{ secrets.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${{ secrets.ARTIFACT_REGISTRY_REPOSITORY }}
+
+jobs:
+  changes:
+    name: Find changed services
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.filter.outputs.changes }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Select services
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'infra/deploy/**'
+              - '.github/workflows/deploy.yml'
+            web:
+              - 'apps/web/**'
+              - 'infra/deploy/**'
+              - '.github/workflows/deploy.yml'
+            operations:
+              - 'apps/operations/**'
+              - 'infra/deploy/**'
+              - '.github/workflows/deploy.yml'
+
+  build:
+    name: Build ${{ matrix.service }}
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Configure Artifact Registry authentication
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push immutable image
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/${{ matrix.service }}
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Deploy to production VM
+    needs:
+      - changes
+      - build
+    if: needs.build.result == 'success' && needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CHANGED_SERVICES: ${{ join(fromJSON(needs.changes.outputs.services), ' ') }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Copy deployment files through IAP
+        run: |
+          gcloud compute scp \
+            infra/deploy/docker-compose.prod.yaml \
+            infra/deploy/Caddyfile \
+            infra/deploy/deploy-changed-services.sh \
+            "${GCP_VM_NAME}:/tmp/" \
+            --project "${GCP_PROJECT_ID}" \
+            --zone "${GCP_ZONE}" \
+            --tunnel-through-iap \
+            --quiet
+
+      - name: Update only the changed services
+        run: |
+          gcloud compute ssh "${GCP_VM_NAME}" \
+            --project "${GCP_PROJECT_ID}" \
+            --zone "${GCP_ZONE}" \
+            --tunnel-through-iap \
+            --quiet \
+            --command "sudo bash /tmp/deploy-changed-services.sh '${GITHUB_SHA}' ${CHANGED_SERVICES}"
