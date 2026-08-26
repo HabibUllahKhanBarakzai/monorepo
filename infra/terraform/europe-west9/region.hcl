@@ -11,6 +11,12 @@ locals {
   # dual-region bucket, and costs more per hour. See README.md, "Region choice".
   region = "europe-west9"
 
+  # Where backups go. Paris and Amsterdam form a supported `EU` dual-region
+  # pair, which is what lets buckets replicate synchronously between them and
+  # snapshots land outside the region they are insuring. Keeping it here rather
+  # than in a module means "Paris backs up to Amsterdam" is stated once.
+  backup_region = "europe-west4"
+
   # Single VM, so a single zone. Naming it here rather than in the VM unit keeps
   # "where things run" in one file.
   zone = "europe-west9-a"
